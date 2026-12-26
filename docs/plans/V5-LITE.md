@@ -1,0 +1,179 @@
+# LLP v5 — low-resource profile (implementation plan)
+
+**Status:** plan (Phase 0 deliverable). Not implemented yet; nothing in this
+document changes the wire.
+
+**Wire:** unchanged. LLP v5 speaks **wire v4.0.0** — the normative
+specification remains
+[`llp-spec/docs/SPEC-v4.md`](https://github.com/flamicomm/llp-spec/blob/main/docs/SPEC-v4.md)
+(vendored here as the pointer `docs/SPEC-v4.md`). v5 is a **library/profile
+revision**: no major bump, no dual-format mode, v4 and v5 nodes interoperate
+on the same bus. Decision record: [ADR-012](../DECISIONS.md).
+
+**Companion document (non-normative profile guide):**
+[`llp-spec/docs/V5-PROFILE.md`](https://github.com/flamicomm/llp-spec/blob/main/docs/V5-PROFILE.md).
+
+---
+
+## 1. Problem
+
+LLP v4 fits an ATmega328P with room to spare, but a 1 KB-flash MCU spends
+most of its program memory on the parser. The reference bench is the
+ATtiny13A LED-dimmer node (`led-attiny13`, DIP-8, 1 KB flash / 64 B RAM):
+its complete receive-only firmware (parser + software UART + OSCCAL
+calibration + PWM + fade + channel addressing) sits at **1016 B of 1024**,
+leaving no room for anything else.
+
+### Where the parser flash goes
+
+Reference measurement, 2026-12-26, `avr-gcc 7.3.0 -Os`, **no LTO**, Gate 0
+method (`probe.c` minus `baseline.c`), target `attiny13a`. Re-derive with:
+
+```bash
+CC=~/.platformio/packages/toolchain-atmelavr/bin/avr-gcc
+SIZE=~/.platformio/packages/toolchain-atmelavr/bin/avr-size
+FLAGS="-mmcu=attiny13a -Os -std=c99 -Wall -Wextra -ffunction-sections \
+       -fdata-sections -DLLP4_CRC_TABLE=0 -DLLP4_ENABLE_STATS=0 -I."
+$CC $FLAGS -c probe.c    -o probe.o
+$CC $FLAGS -c baseline.c -o baseline.o
+$SIZE probe.o baseline.o     # parser = text(probe) - text(baseline)
+```
+
+| Component | Reference size | Note |
+|---|---:|---|
+| `llp4_parser_feed` | ~554 B | 86 % of the parser |
+| ↳ state machine + struct writes | ~350 B | per-byte stores plus the `begin`/`fail`/`discard` resync routines (~6–8 stores each) |
+| ↳ escape / byte stuffing | ~110 B | the three escape paths (resync, literal, sync error) |
+| ↳ inter-byte timeout | ~90 B | 16-bit compare + full discard + magic re-examination |
+| `llp4_parser_init` (guards) | ~60 B | the led-attiny13 firmware already bypasses it with a manual init (~40 B) |
+| CRC (bitwise update + seed) | ~40 B | cheap; not worth touching |
+| **Parser total** | **~642 B** | vs the full core documented for ATmega328P by `scripts/measure_v4.py` |
+
+The conclusion that shapes v5: the cost is **not the framing, the CRC or the
+stuffing rule** — it is the state bookkeeping and the resynchronisation
+routines.
+
+## 2. What v5 is / is not
+
+**Is:** a documented **low-resource profile** ("lite") implemented as
+opt-in compile-time options on the same protocol, plus the usual
+conformance evidence. The default ("full") profile stays byte-identical in
+behaviour to v4.
+
+**Is not:** a wire change. Magic, `LEN`, `CHANNEL`, CRC16-CCITT-FALSE,
+stuffing, resync semantics, error codes and the channel conventions are
+exactly v4. Nothing on the bus changes and no negotiation exists or is
+needed.
+
+## 3. Proposed optimizations (profile `lite`)
+
+Estimated savings are for `attiny13a`, Gate 0 method; re-derive after
+implementing each one.
+
+| # | Change | Est. saving | Observable change |
+|---|---|---:|---|
+| 1 | Inter-byte timeout **opt-out** (`LLP4_TIMEOUT_MS=0` disables the check) | ~90 B, −2 B RAM | **Yes (the only one):** no `LLP_ERR_TIMEOUT`. A truncated frame is discarded at the next magic/resync instead of by timeout. CRC protection is unaffected: nothing partial is ever delivered. |
+| 2 | **Unified resync reset**: one minimal-state reset routine instead of separate `begin`/`fail`/`discard` bodies with repeated stores | ~30–50 B | None: same error codes, same order of events |
+| 3 | **Guard-free init** in the lite profile (guards stay in `full`) | ~20 B | None (the init contract stays documented; `full` keeps the runtime guards) |
+| 4 | **`error` only on failure** (no `p->error = LLP4_OK` store on every byte) | ~10–20 B | None |
+| 5 | **Bitwise CRC by default** in lite (table stays available) | ~84 B vs nibble table | None on the wire |
+| 6 | Optional 8-bit saturated `now_ms` compare when a timeout is kept | ~10–20 B | None (wrap-safe semantics documented) |
+
+**Reference target:** parser ~642 B → **~450–500 B**; the led-attiny13
+complete firmware would drop from ~1016 B to **~820–860 B**, opening room
+for application features (ACK, EEPROM) on the same MCU.
+
+### What is deliberately NOT proposed
+
+- Dropping byte stuffing, a shorter/new magic, CRC8, or a header without
+  `LEN`: every one changes the wire, forces a major bump, breaks v4 nodes
+  on the same bus, and re-incurs the ADR-009 migration cost for savings
+  the profile achieves without touching a byte.
+- Changing resync/error semantics: the corpus is the contract; the lite
+  profile must still pass it (minus the timeout category when disabled).
+- Touching Profile R1: out of scope of the low-resource profile.
+
+## 4. Phases
+
+### Phase 1 — measurement of variants (no public code changes)
+
+In a scratch area (`temp/llp5_test/` or equivalent, never committed):
+
+1. Variant A: timeout check compiled out → measure.
+2. Variant B: A + unified resync reset → measure.
+3. Variant C: B + guard-free init → measure.
+4. Variant D: C + error-store-on-failure-only → measure.
+5. Every variant must reproduce the vendored corpus
+   (`spec/vectors/v4/`) exactly — same frames, same error codes, same
+   order — except the `timing.json` category when the timeout is disabled.
+6. Measure on three targets: `attiny13a` (Gate 0 method), ATmega328P and
+   host (`scripts/measure_v4.py --budget`).
+
+### Phase 2 — implementation
+
+- Decide **macro in the same header** (`LLP4_PROFILE_LITE`, like
+  `LLP4_CRC_TABLE` / `LLP4_ENABLE_STATS`) **vs a separate header**
+  (`llp_v4_lite.h`). Default recommendation: macro, same header; fall back
+  to the split only if `#ifdef` density hurts readability. This decision
+  is made **after** Phase 1 numbers exist.
+- Update `scripts/measure_v4.py` (measure the lite profile too, update the
+  README table, extend `--budget` gates), `src/llp_v4_check.c` (static
+  asserts for the lite profile), and the Python reference
+  `scripts/llp_v4.py` (same profile switches + `--self-test`).
+- New test environment `pio test -e test_lite`; the full suite keeps
+  running in `test` and `test_bits`.
+- Fuzzer, `check_robustness.sh`, `check_examples.sh` and corpus checks run
+  for both profiles.
+
+### Phase 3 — normative/documentation side (llp-spec)
+
+- `docs/V5-PROFILE.md` (already written with this plan) is updated with
+  the measured numbers **obtained by command**, never from memory.
+- `docs/SPEC-v4.md` stays the normative wire spec; the profile document is
+  explicitly non-normative.
+- CHANGELOGs in both repos.
+
+### Phase 4 — consumer migration (one PR per consumer, after the library PR)
+
+| Consumer | Action |
+|---|---|
+| `grbl-llp` (ATmega328P) | Evaluate lite; measure before/after with `scripts/measure_v4.py`-style budgeting in the consumer; run its suite; upgrade the vendored header. |
+| `esp8266-llp-bridge` | Usually stays on `full` (resources are ample); upgrade header for API parity. |
+| `llp-protocol-java` | Parity review only; the profile is a C concern. No wire change → no Java change unless the API surface moves. |
+| `led-attiny13` (ATtiny13A) | Re-vendor `include/llp_v4.h`, enable the lite profile, re-measure the firmware, re-flash and re-run the full bench (calib/ramp/set/fade/noise/trunc/broadcast). |
+| CNC end-to-end | G-code + noise soak with mixed v4/v5 nodes on the same bus: frames delivered, error codes, resync behaviour identical. |
+
+### Phase 5 — release
+
+- One PR per repository, squashed to `dev` (protected branches, no direct
+  commits).
+- Release `dev → main` with an annotated tag (`v5.0.0` — the **library**
+  version; the wire version stays 4.0.0 everywhere).
+- CI green: tests (full/lite/bits), fuzzer, robustness, corpus pins,
+  budgets, examples, Java (if applicable).
+
+## 5. Risks and acceptance criteria
+
+- **Conformance:** the lite profile must deliver exactly the frames and
+  error codes the corpus demands, in order, in every category except
+  `timing.json` when the timeout is disabled. `timing.json` is documented
+  as **full-only** in that configuration (see `V5-PROFILE.md`).
+- **`#ifdef` density:** the header must stay readable; the split-header
+  fallback exists precisely for this risk.
+- **Budget gates:** never relax a gate without a measured justification
+  (AGENTS). New lite gates are added, existing full gates are untouched.
+- **No volatile numbers in docs:** every size cited in documentation must
+  come with the command that produces it.
+- **No corpus edits by hand:** lite-specific vectors, if ever needed, are
+  added through `llp-spec/tools/build_vectors.py`.
+
+## 6. Open questions (to resolve in Phase 1/2)
+
+1. Macro in `llp_v4.h` vs separate `llp_v4_lite.h` — decided after
+   measurement.
+2. Does the unified resync reset keep `LLP_ERR_SYNC` ordering byte-exact on
+   the corpus? (Must be yes; if not, the variant is rejected.)
+3. Should the lite profile also offer the 8-bit saturated timeout (item 6)
+   or only the off switch (item 1)? Bench feedback decides.
+4. Versioning: `v5.0.0` as the library/tag version with the wire pinned at
+   4.0.0 — confirm naming across repos at release time.

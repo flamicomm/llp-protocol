@@ -281,3 +281,60 @@ header does not have to be re-vendored into consumers.
 **Rejected.** Keeping two normative copies and relying on review to keep them in
 sync: the v3 corpus already drifted (the README claimed 199 vectors while its own
 table summed 189). A pointer cannot drift.
+
+---
+
+## ADR-012 — LLP v5 low-resource profile, wire unchanged
+
+**Context.** LLP v4 fits an ATmega328P with room to spare, but a 1 KB-flash
+MCU (the ATtiny13A LED-dimmer node, `led-attiny13`) spends most of its
+program memory on the parser: its complete receive-only firmware occupies
+~1016 B of the 1024 B available. A reference measurement on that target
+(Gate 0 method, `avr-gcc 7.3.0 -Os`, no LTO) shows the cost is **not the
+framing, the CRC or the stuffing rule** — it is the state bookkeeping:
+per-byte struct writes, the `begin`/`fail`/`discard` resynchronisation
+routines, the escape handling and the inter-byte timeout.
+
+**Decision.** LLP v5 is a **library/profile revision, not a wire revision**.
+The wire format stays exactly v4.0.0 — magic, `LEN`, `CHANNEL`,
+CRC16-CCITT-FALSE, byte stuffing, resync semantics and error codes — so v4
+and v5 nodes interoperate on the same bus with no negotiation, and the
+specification keeps its major version. v5 ships a documented
+**low-resource profile** ("lite") as opt-in compile-time options: timeout
+check removable, one unified resync reset instead of three store-heavy
+routines, guard-free init, error stored only on failure, bitwise CRC by
+default. The **full** profile remains the default and remains conformant to
+the whole v4 corpus; the lite profile is conformant to every corpus category
+except `timing.json` (the timeout category), which is documented as
+full-only when the timeout is disabled. The implementation plan, variants
+and migration steps live in
+[`docs/plans/V5-LITE.md`](plans/V5-LITE.md); the non-normative profile
+guide lives in `llp-spec/docs/V5-PROFILE.md`.
+
+**Consequences.**
+- Same wire: no major bump of the specification, no dual-format mode, no
+  migration risk on the bus. "v5" is the library version that ships the
+  profile; the wire version stays 4.0.0 everywhere.
+- 1–2 KB MCUs gain an estimated ~150–200 B of parser flash (reference
+  measurement; re-derive with the Gate 0 method and
+  `scripts/measure_v4.py --budget` before trusting any number).
+- The observable difference of the lite profile is limited to
+  `LLP_ERR_TIMEOUT` not being reported when the timeout is disabled: a
+  truncated frame is then discarded at the next magic/resync instead of by
+  timeout. Nothing partial is ever delivered — the CRC guarantee is
+  untouched. Everything else (frames delivered, error codes, resync
+  behaviour, event ordering) must stay exactly what the v4 vectors demand.
+- The corpus is not edited: lite conformance is the existing corpus minus
+  the timeout category in that configuration; lite-specific vectors, if
+  ever needed, go through the generator in `llp-spec`.
+
+**Rejected.**
+- Dropping byte stuffing, a shorter magic, CRC8 or a header without `LEN`:
+  each changes the wire, forces a major bump, breaks v4 nodes on the same
+  bus, and re-incurs the ADR-009 migration cost for a flash gain the
+  profile achieves without touching a single wire byte.
+- A separate parser source (`llp_v4_lite.h`) as the default plan: a profile
+  is a configuration of the same protocol, and the header already carries
+  compile-time switches (`LLP4_CRC_TABLE`, `LLP4_ENABLE_STATS`). The split
+  remains a documented fallback if `#ifdef` density ever hurts readability
+  (decided after measurement).
