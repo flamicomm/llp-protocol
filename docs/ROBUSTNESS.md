@@ -89,11 +89,15 @@ random interleavings of command, ACK and HELLO events plus push/pop operations:
 sh scripts/check_robustness.sh     # the gate
   100 000 core inputs (seed 1) + 20 000 R1/ring inputs, table CRC
    20 000 core inputs (seed 1) + 20 000 R1/ring inputs, bitwise CRC
-  both with AddressSanitizer + UBSan: no failures
+   20 000 core inputs (seed 1) + 20 000 R1/ring inputs, lite profile
+       (LLP4_PROFILE_LITE=1, bitwise CRC)
+  all with AddressSanitizer + UBSan: no failures
 ```
 
-`FUZZ_ITERS` / `FUZZ_SEED` (and `FUZZ_ITERS_BITS`) scale the campaign; CI runs
-the numbers above, which is what the README quotes.
+`FUZZ_ITERS` / `FUZZ_SEED` (and `FUZZ_ITERS_BITS`, `FUZZ_ITERS_LITE`) scale
+the campaign; CI runs the numbers above, which is what the README quotes. The
+noise channel report also runs for the lite profile; the measured table is
+identical, so `docs/ROBUSTNESS.md` is checked against both.
 
 A stray `0xAA` at a frame boundary can consume the next byte as an escape
 continuation, which costs exactly one frame; the following frame resynchronises.

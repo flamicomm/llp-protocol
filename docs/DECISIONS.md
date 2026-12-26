@@ -304,12 +304,13 @@ specification keeps its major version. v5 ships a documented
 compile-time options: the inter-byte timeout is compiled out and the
 frame-state reset is one shared routine instead of three store-heavy bodies.
 The **full** profile remains the default and remains conformant to the whole
-v4 corpus; the lite profile is conformant to every corpus category except
-`timing.json` (the timeout category), which is documented as full-only when
-the timeout is disabled. Phase 1 measured guard-free init and
-error-only-on-failure and **rejected** them (the guards fold away with
-constant arguments and cost only a few bytes with runtime ones; the per-byte
-error store is kept), so the guards and the `p->error` semantics are the same
+v4 corpus; the lite profile is conformant to every corpus case except the
+`LLP_ERR_TIMEOUT` cases of `timing.json`, which are documented as full-only
+when the timeout is disabled (the other `timing.json` cases still apply).
+Phase 1 measured guard-free init and error-only-on-failure and **rejected**
+them (the guards fold away with constant arguments and cost only a few
+bytes with runtime ones; the per-byte error store is kept), so the guards
+and the `p->error` semantics are the same
 in both profiles, and `LLP4_CRC_TABLE` keeps its default (pair lite with
 `LLP4_CRC_TABLE=0` for the smallest flash). The implementation plan,
 measurements and migration steps live in
@@ -331,8 +332,9 @@ lives in `llp-spec/docs/V5-PROFILE.md`.
   untouched. Everything else (frames delivered, error codes, resync
   behaviour, event ordering) must stay exactly what the v4 vectors demand.
 - The corpus is not edited: lite conformance is the existing corpus minus
-  the timeout category in that configuration; lite-specific vectors, if
-  ever needed, go through the generator in `llp-spec`.
+  the `LLP_ERR_TIMEOUT` cases of `timing.json` in that configuration;
+  lite-specific vectors, if ever needed, go through the generator in
+  `llp-spec`.
 
 **Rejected.**
 - Dropping byte stuffing, a shorter magic, CRC8 or a header without `LEN`:

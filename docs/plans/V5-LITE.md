@@ -1,7 +1,7 @@
 # LLP v5 — low-resource profile (implementation plan)
 
-**Status:** Phase 0–2 landed on `feature/v5-lite` (wire unchanged; see
-`include/llp_v4.h`, §7 and §8). Phases 3–5 (consumer migration, release)
+**Status:** Phase 0–3 landed on `feature/v5-lite` (wire unchanged; see
+`include/llp_v4.h`, §7 and §8). Phases 4–5 (consumer migration, release)
 pending.
 
 **Wire:** unchanged. LLP v5 speaks **wire v4.0.0** — the normative
@@ -12,7 +12,7 @@ revision**: no major bump, no dual-format mode, v4 and v5 nodes interoperate
 on the same bus. Decision record: [ADR-012](../DECISIONS.md).
 
 **Companion document (non-normative profile guide):**
-[`llp-spec/docs/V5-PROFILE.md`](https://github.com/flamicomm/llp-spec/blob/main/docs/V5-PROFILE.md).
+[`llp-spec/docs/V5-PROFILE.md`](https://github.com/flamicomm/llp-spec/blob/dev/docs/V5-PROFILE.md).
 
 ---
 
@@ -91,7 +91,8 @@ for application features (ACK, EEPROM) on the same MCU.
   on the same bus, and re-incurs the ADR-009 migration cost for savings
   the profile achieves without touching a byte.
 - Changing resync/error semantics: the corpus is the contract; the lite
-  profile must still pass it (minus the timeout category when disabled).
+  profile must still pass it (minus the `LLP_ERR_TIMEOUT` cases of `timing.json`
+  when disabled).
 - Touching Profile R1: out of scope of the low-resource profile.
 
 ## 4. Phases
@@ -106,7 +107,8 @@ In a scratch area (`temp/llp5_test/` or equivalent, never committed):
 4. Variant D: C + error-store-on-failure-only → measure.
 5. Every variant must reproduce the vendored corpus
    (`spec/vectors/v4/`) exactly — same frames, same error codes, same
-   order — except the `timing.json` category when the timeout is disabled.
+   order — except the `LLP_ERR_TIMEOUT` cases of `timing.json` when the
+   timeout is disabled.
 6. Measure on three targets: `attiny13a` (Gate 0 method), ATmega328P and
    host (`scripts/measure_v4.py --budget`).
 
@@ -156,9 +158,10 @@ In a scratch area (`temp/llp5_test/` or equivalent, never committed):
 ## 5. Risks and acceptance criteria
 
 - **Conformance:** the lite profile must deliver exactly the frames and
-  error codes the corpus demands, in order, in every category except
-  `timing.json` when the timeout is disabled. `timing.json` is documented
-  as **full-only** in that configuration (see `V5-PROFILE.md`).
+  error codes the corpus demands, in order, in every case except the
+  `LLP_ERR_TIMEOUT` cases of `timing.json` when the timeout is disabled
+  (those are documented as **full-only**; the other `timing.json` cases
+  still apply — see `V5-PROFILE.md`).
 - **`#ifdef` density:** the header must stay readable; the split-header
   fallback exists precisely for this risk.
 - **Budget gates:** never relax a gate without a measured justification
@@ -242,10 +245,10 @@ Findings:
 
 ### Repositories and branches (local, not pushed yet)
 
-| Repo | Branch | Commits on top of `dev` |
+| Repo | Branch | Milestones on top of `dev` (exact commits: `git log --oneline dev..HEAD`) |
 |---|---|---|
-| `llp-protocol` | `feature/v5-lite` | `24e0f66` plan + ADR-012 · `b5b98c0` Phase 1 results · `8e71433` Phase 2 implementation (with review fixes) |
-| `llp-spec` | `docs/v5-lite` | `79f33af` V5-PROFILE · `c745cdb` profile adjusted to measurements · `c45543d` Python reference re-vendored + `VENDOR.md` pin |
+| `llp-protocol` | `feature/v5-lite` | plan + ADR-012 · Phase 1 results · Phase 2 implementation (with review fixes) · handoff · Phase 3 docs sync |
+| `llp-spec` | `docs/v5-lite` | V5-PROFILE · profile adjusted to measurements · Python reference re-vendored + `VENDOR.md` pin · implementation status · Phase 3 docs sync |
 
 `dev` and `main` are protected: the work reaches them through PRs (squash)
 from these branches; release `dev → main` with an annotated tag `v5.0.0`
@@ -276,8 +279,9 @@ from these branches; release `dev → main` with an annotated tag `v5.0.0`
 
 ### Next steps
 
-1. **Phase 3 (docs/normative sync)**: confirm the two PRs are consistent
-   (V5-PROFILE is non-normative; `SPEC-v4.md` stays the wire norm).
+1. **Phase 3 (docs/normative sync) — done**: both branches are consistent
+   (`V5-PROFILE.md` non-normative, `SPEC-v4.md` untouched, lite entries in
+   `CHANGELOG.md`, companion links fixed); open the PRs to `dev` next.
 2. **Phase 4 (consumer migration, one PR per consumer, after the library
    lands on `dev`)**:
    - `grbl-llp` (ATmega328P): upgrade the vendored `llp_v4.h`, evaluate the

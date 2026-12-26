@@ -231,9 +231,11 @@ version byte.
 - `timeout_ms` is still accepted by `llp4_parser_init()` (same signature) and
   ignored; the NULL-buffer guard stays.
 - Pair it with the bitwise CRC (`LLP4_CRC_TABLE=0`) for the smallest flash.
-  Conformance: every v4 corpus category except `timing.json` when the timeout
-  is disabled (full-only) — see `llp-spec/docs/V5-PROFILE.md` (non-normative
-  profile guide) and ADR-012 in [`docs/DECISIONS.md`](docs/DECISIONS.md).
+  Conformance: every v4 corpus case except the `LLP_ERR_TIMEOUT` cases of
+  `timing.json` when the timeout is disabled (full-only; the other
+  `timing.json` cases still apply) — see `llp-spec/docs/V5-PROFILE.md`
+  (non-normative profile guide) and ADR-012 in
+  [`docs/DECISIONS.md`](docs/DECISIONS.md).
 
 ## Memory Footprint
 
