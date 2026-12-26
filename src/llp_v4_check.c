@@ -17,8 +17,8 @@ typedef char llp4_parser_size_check[(sizeof(llp4_parser_t) <= 32) ? 1 : -1];
 typedef char llp4_parser_size_check[(sizeof(llp4_parser_t) <= 24) ? 1 : -1];
 #endif
 
-/* LLP v5 lite profile (llp-spec docs/V5-PROFILE.md): 13 bytes on AVR with
- * stats disabled (the timeout fields are gone), 19 with stats. */
+/* Low-resource (lite) profile (llp-spec docs/LITE-PROFILE.md): 13 bytes on
+ * AVR with stats disabled (the timeout fields are gone), 19 with stats. */
 #if LLP4_PROFILE_LITE
 #if LLP4_ENABLE_STATS
 typedef char llp4_parser_lite_size_check[(sizeof(llp4_parser_t) <= 32) ? 1 : -1];

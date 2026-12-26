@@ -112,7 +112,8 @@ void test_v4_decode_vectors(void)
 
 #if LLP4_PROFILE_LITE
         /* Lite profile: the inter-byte timeout is compiled out, so the cases
-         * that expect LLP_ERR_TIMEOUT are full-only (llp-spec V5-PROFILE §3). */
+         * that expect LLP_ERR_TIMEOUT are full-only (llp-spec LITE-PROFILE
+         * §3). */
         {
             uint8_t e;
             uint8_t expects_timeout = 0;

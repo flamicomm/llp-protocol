@@ -284,7 +284,7 @@ table summed 189). A pointer cannot drift.
 
 ---
 
-## ADR-012 — LLP v5 low-resource profile, wire unchanged
+## ADR-012 — Low-resource (lite) profile of LLP v4, wire unchanged
 
 **Context.** LLP v4 fits an ATmega328P with room to spare, but a 1 KB-flash
 MCU (the ATtiny13A LED-dimmer node, `led-attiny13`) spends most of its
@@ -295,13 +295,15 @@ framing, the CRC or the stuffing rule** — it is the state bookkeeping:
 per-byte struct writes, the `begin`/`fail`/`discard` resynchronisation
 routines, the escape handling and the inter-byte timeout.
 
-**Decision.** LLP v5 is a **library/profile revision, not a wire revision**.
-The wire format stays exactly v4.0.0 — magic, `LEN`, `CHANNEL`,
-CRC16-CCITT-FALSE, byte stuffing, resync semantics and error codes — so v4
-and v5 nodes interoperate on the same bus with no negotiation, and the
-specification keeps its major version. v5 ships a documented
-**low-resource profile** ("lite", `LLP4_PROFILE_LITE=1`) as opt-in
-compile-time options: the inter-byte timeout is compiled out and the
+**Decision.** The low-resource ("lite") profile is a **minor, opt-in library
+feature (release 4.1.0), not a wire revision and not a new protocol
+generation**. The wire format stays exactly v4.0.0 — magic, `LEN`,
+`CHANNEL`, CRC16-CCITT-FALSE, byte stuffing, resync semantics and error
+codes — so lite and full v4 nodes interoperate on the same bus with no
+negotiation, and the specification keeps its major version; the library
+version moves 4.0.0 -> 4.1.0 because the feature is backwards compatible
+and opt-in. The profile is exposed as a compile-time switch
+(`LLP4_PROFILE_LITE=1`): the inter-byte timeout is compiled out and the
 frame-state reset is one shared routine instead of three store-heavy bodies.
 The **full** profile remains the default and remains conformant to the whole
 v4 corpus; the lite profile is conformant to every corpus case except the
@@ -314,13 +316,13 @@ and the `p->error` semantics are the same
 in both profiles, and `LLP4_CRC_TABLE` keeps its default (pair lite with
 `LLP4_CRC_TABLE=0` for the smallest flash). The implementation plan,
 measurements and migration steps live in
-[`docs/plans/V5-LITE.md`](plans/V5-LITE.md); the non-normative profile guide
-lives in `llp-spec/docs/V5-PROFILE.md`.
+[`docs/plans/LITE-PROFILE.md`](plans/LITE-PROFILE.md); the non-normative
+profile guide lives in `llp-spec/docs/LITE-PROFILE.md`.
 
 **Consequences.**
 - Same wire: no major bump of the specification, no dual-format mode, no
-  migration risk on the bus. "v5" is the library version that ships the
-  profile; the wire version stays 4.0.0 everywhere.
+  migration risk on the bus. The profile ships in a minor library release
+  (4.1.0); the wire version stays 4.0.0 everywhere.
 - 1–2 KB MCUs gain an estimated ~150 B of parser flash and 4 B of parser RAM
   (Phase 1 reference measurement on the ATtiny13A: 642 -> 494 B and 17 -> 13 B;
   re-derive with the Gate 0 method and `scripts/measure_v4.py --budget`

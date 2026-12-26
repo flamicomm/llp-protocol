@@ -22,10 +22,11 @@ like ``llp4_parser_init()`` in ``include/llp_v4.h`` — ``0`` selects
 ``DEFAULT_TIMEOUT_MS`` and anything above ``TIMEOUT_MAX_MS`` is clamped to it,
 because a longer gap cannot be represented by the 16-bit comparison.
 
-The LLP v5 lite profile (``Parser(profile="lite")``, mirror of the C macro
-``LLP4_PROFILE_LITE``) compiles the inter-byte timeout out: ``timeout_ms`` is
-ignored, ``LLP_ERR_TIMEOUT`` is never reported and a truncated frame is
-discarded at the next magic/resync. The wire format is identical.
+The low-resource (lite) profile (``Parser(profile="lite")``, mirror of the
+C macro ``LLP4_PROFILE_LITE``) compiles the inter-byte timeout out:
+``timeout_ms`` is ignored, ``LLP_ERR_TIMEOUT`` is never reported and a
+truncated frame is discarded at the next magic/resync. The wire format is
+identical.
 
 Run ``python3 scripts/llp_v4.py --self-test`` to check the guards against the C
 contract.
@@ -288,7 +289,7 @@ def _self_test() -> int:
     check("a 1 ms/byte frame survives the clamped timeout",
           events == [("frame", 0, b"ok\n")])
 
-    # LLP v5 lite profile (mirror of LLP4_PROFILE_LITE in include/llp_v4.h):
+    # Low-resource (lite) profile (mirror of LLP4_PROFILE_LITE in llp_v4.h):
     # the inter-byte timeout is compiled out, so huge gaps never time out.
     check("lite profile has no timeout", Parser(profile=PROFILE_LITE).timeout_ms is None)
     lite = Parser(profile=PROFILE_LITE)

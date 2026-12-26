@@ -71,7 +71,7 @@ jobs:
         run: platformio test -e test_bits
 
       - name: Run the same suite under the lite profile
-        # LLP4_PROFILE_LITE=1 (LLP v5 low-resource profile, wire unchanged):
+        # LLP4_PROFILE_LITE=1 (low-resource lite profile, wire unchanged):
         # inter-byte timeout compiled out; the timeout cases of the corpus are
         # full-only and the timeout unit tests are excluded.
         run: platformio test -e test_lite

@@ -48,15 +48,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Normative text: llp-spec `docs/RELIABILITY.md`. Wire layout pinned by the new
   encode vectors `enc-rel-*`; behaviour covered by `test/test_v4_rel.c`
   (traces T1–T8).
-- **LLP v5 low-resource profile** (`include/llp_v4.h`): `LLP4_PROFILE_LITE`
+- **Low-resource (lite) profile** (`include/llp_v4.h`): `LLP4_PROFILE_LITE`
   (0 = full default, behaviour identical to v4; 1 = lite) compiles out the
   inter-byte timeout (`now_ms`/`timeout_ms` ignored, `LLP4_ERR_TIMEOUT` never
   reported, `timeout_ms`/`last_byte_time` fields dropped from the parser
   state) and shares one `static inline llp4_parser_reset_frame()` for the
-  resync paths. Wire format unchanged (v4.0.0): v4 and v5 nodes interoperate.
-  Decision record ADR-012, plan and measurements in `docs/plans/V5-LITE.md`,
-  non-normative profile guide in `llp-spec/docs/V5-PROFILE.md`. The full
-  profile preprocessed tokens are identical to the `dev` base commit.
+  resync paths. Wire format unchanged (v4.0.0): a lite build interoperates
+  with full v4 nodes on the same bus. Minor library release (4.1.0).
+  Decision record ADR-012, plan and measurements in
+  `docs/plans/LITE-PROFILE.md`, non-normative profile guide in
+  `llp-spec/docs/LITE-PROFILE.md`. The full profile preprocessed tokens are
+  identical to the `dev` base commit.
 - `[env:test_lite]` in `platformio.ini` (`pio test -e test_lite`, 48 tests):
   the same Unity suite compiled with `LLP4_PROFILE_LITE=1` and bitwise CRC
   (`LLP4_CRC_TABLE=0`) — the three timeout-specific tests excluded,

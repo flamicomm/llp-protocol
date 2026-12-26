@@ -13,13 +13,13 @@ translation unit that uses the whole v4 API and reports:
 It also reports the parser-only flash (Gate 0 method: `probe.o` minus
 `baseline.o`, `-Os -ffunction-sections`, no LTO): the complete parser state
 machine without encoder or constant specialisation, which is the metric that
-compares profiles fairly (`micro-bits` vs the LLP v5 `lite` profile).
+compares profiles fairly (`micro-bits` vs the `lite` profile).
 
 Profiles:
   micro      - stats off, 16-nibble CRC (kept in flash on AVR)
   micro-bits - stats off, bitwise CRC (smallest flash)
   stats      - statistics counters on
-  lite       - LLP v5 low-resource profile (LLP4_PROFILE_LITE=1, stats off,
+  lite       - low-resource (lite) profile (LLP4_PROFILE_LITE=1, stats off,
                bitwise CRC; parser-only table)
 
 Usage:
@@ -59,7 +59,7 @@ PARSER_END_MARK = "<!-- LLP4-PARSER-TABLE:END -->"
 #  - avr_parser_ram / avr_tx_ram / avr_rel_*_ram: the core table, micro profile
 #  - avr_flash: core flash (encode + parse + nibble CRC), micro profile
 #  - avr_parser_flash: parser-only flash (Gate 0), full profile, bitwise CRC
-#  - avr_lite_*: LLP v5 lite profile (timeout compiled out)
+#  - avr_lite_*: low-resource (lite) profile (timeout compiled out)
 BUDGET = {
     "avr_parser_ram": 20,   # sizeof(llp4_parser_t), micro profile
     "avr_tx_ram": 8,        # sizeof(llp4_tx_t)
@@ -82,7 +82,7 @@ PROFILES = {
 }
 
 # Parser-only table (Gate 0 method): full profile with the smallest CRC, and
-# the LLP v5 low-resource profile (llp-spec docs/V5-PROFILE.md).
+# the low-resource (lite) profile (llp-spec docs/LITE-PROFILE.md).
 PARSER_PROFILES = {
     "micro-bits": ["-DLLP4_ENABLE_STATS=0", "-DLLP4_CRC_TABLE=0"],
     "lite": ["-DLLP4_ENABLE_STATS=0", "-DLLP4_CRC_TABLE=0",
@@ -416,7 +416,7 @@ def parser_markdown_table(rows: list[dict]) -> str:
         "delta (`probe.o` minus `baseline.o`, `-Os -ffunction-sections`, no "
         "LTO): the complete parser state machine, without encoder or constant "
         "specialisation. `micro-bits` is the full profile with the bitwise "
-        "CRC; `lite` is the LLP v5 low-resource profile "
+        "CRC; `lite` is the low-resource (lite) profile "
         "(`LLP4_PROFILE_LITE=1`, timeout compiled out)._"
     )
     return "\n".join(lines)

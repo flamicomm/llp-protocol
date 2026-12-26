@@ -110,9 +110,9 @@ conformant with the wire. This library claims R1 as well, hence the tests above.
 
 ## Lite profile conformance (`LLP4_PROFILE_LITE`)
 
-The LLP v5 low-resource profile (`LLP4_PROFILE_LITE=1`, see
-`llp-spec/docs/V5-PROFILE.md`) keeps the wire unchanged and only compiles the
-inter-byte timeout out. It is tested by `pio test -e test_lite`:
+The low-resource (lite) profile (`LLP4_PROFILE_LITE=1`, see
+`llp-spec/docs/LITE-PROFILE.md`) keeps the wire unchanged and only compiles
+the inter-byte timeout out. It is tested by `pio test -e test_lite`:
 
 - the 60 encode vectors and the 101 decode vectors are the same corpus; the
   decode-vector test skips the 8 cases whose expected errors include

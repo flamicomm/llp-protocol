@@ -1,18 +1,18 @@
-# LLP v5 — low-resource profile (implementation plan)
+# LLP v4 — low-resource (lite) profile (implementation plan)
 
-**Status:** Phase 0–3 landed on `feature/v5-lite` (wire unchanged; see
-`include/llp_v4.h`, §7 and §8). Phases 4–5 (consumer migration, release)
-pending.
+**Status:** Phases 1–3 landed (PR #19; wire unchanged; see `include/llp_v4.h`,
+§7 and §8). Phases 4–5 (consumer migration, release) pending.
 
-**Wire:** unchanged. LLP v5 speaks **wire v4.0.0** — the normative
+**Wire:** unchanged. The lite profile speaks **wire v4.0.0** — the normative
 specification remains
 [`llp-spec/docs/SPEC-v4.md`](https://github.com/flamicomm/llp-spec/blob/main/docs/SPEC-v4.md)
-(vendored here as the pointer `docs/SPEC-v4.md`). v5 is a **library/profile
-revision**: no major bump, no dual-format mode, v4 and v5 nodes interoperate
-on the same bus. Decision record: [ADR-012](../DECISIONS.md).
+(vendored here as the pointer `docs/SPEC-v4.md`). It is a **minor, opt-in
+library feature (release 4.1.0)**: no major bump, no dual-format mode, lite
+and full v4 nodes interoperate on the same bus. Decision record:
+[ADR-012](../DECISIONS.md).
 
 **Companion document (non-normative profile guide):**
-[`llp-spec/docs/V5-PROFILE.md`](https://github.com/flamicomm/llp-spec/blob/dev/docs/V5-PROFILE.md).
+[`llp-spec/docs/LITE-PROFILE.md`](https://github.com/flamicomm/llp-spec/blob/dev/docs/LITE-PROFILE.md).
 
 ---
 
@@ -50,16 +50,16 @@ $SIZE probe.o baseline.o     # parser = text(probe) - text(baseline)
 | CRC (bitwise update + seed) | ~40 B | cheap; not worth touching |
 | **Parser total** | **~642 B** | vs the full core documented for ATmega328P by `scripts/measure_v4.py` |
 
-The conclusion that shapes v5: the cost is **not the framing, the CRC or the
-stuffing rule** — it is the state bookkeeping and the resynchronisation
-routines.
+The conclusion that shapes the lite profile: the cost is **not the framing,
+the CRC or the stuffing rule** — it is the state bookkeeping and the
+resynchronisation routines.
 
-## 2. What v5 is / is not
+## 2. What the lite profile is / is not
 
 **Is:** a documented **low-resource profile** ("lite") implemented as
 opt-in compile-time options on the same protocol, plus the usual
 conformance evidence. The default ("full") profile stays byte-identical in
-behaviour to v4.
+behaviour to 4.0.0.
 
 **Is not:** a wire change. Magic, `LEN`, `CHANNEL`, CRC16-CCITT-FALSE,
 stuffing, resync semantics, error codes and the channel conventions are
@@ -99,7 +99,7 @@ for application features (ACK, EEPROM) on the same MCU.
 
 ### Phase 1 — measurement of variants (no public code changes)
 
-In a scratch area (`temp/llp5_test/` or equivalent, never committed):
+In a scratch area (`temp/lite_test/` or equivalent, never committed):
 
 1. Variant A: timeout check compiled out → measure.
 2. Variant B: A + unified resync reset → measure.
@@ -130,11 +130,11 @@ In a scratch area (`temp/llp5_test/` or equivalent, never committed):
 
 ### Phase 3 — normative/documentation side (llp-spec)
 
-- `docs/V5-PROFILE.md` (already written with this plan) is updated with
-  the measured numbers **obtained by command**, never from memory.
+- `llp-spec/docs/LITE-PROFILE.md` (already written with this plan) is
+  updated with the measured numbers **obtained by command**, never from memory.
 - `docs/SPEC-v4.md` stays the normative wire spec; the profile document is
   explicitly non-normative.
-- CHANGELOGs in both repos.
+- CHANGELOG entry in `llp-protocol` (`llp-spec` has no changelog).
 
 ### Phase 4 — consumer migration (one PR per consumer, after the library PR)
 
@@ -144,14 +144,20 @@ In a scratch area (`temp/llp5_test/` or equivalent, never committed):
 | `esp8266-llp-bridge` | Usually stays on `full` (resources are ample); upgrade header for API parity. |
 | `llp-protocol-java` | Parity review only; the profile is a C concern. No wire change → no Java change unless the API surface moves. |
 | `led-attiny13` (ATtiny13A) | Re-vendor `include/llp_v4.h`, enable the lite profile, re-measure the firmware, re-flash and re-run the full bench (calib/ramp/set/fade/noise/trunc/broadcast). |
-| CNC end-to-end | G-code + noise soak with mixed v4/v5 nodes on the same bus: frames delivered, error codes, resync behaviour identical. |
+| CNC end-to-end | G-code + noise soak with mixed v4 and lite builds on the same bus: frames delivered, error codes, resync behaviour identical. |
 
 ### Phase 5 — release
 
 - One PR per repository, squashed to `dev` (protected branches, no direct
   commits).
-- Release `dev → main` with an annotated tag (`v5.0.0` — the **library**
-  version; the wire version stays 4.0.0 everywhere).
+- In the release commit: `library.properties` `version=4.1.0` and
+  `CHANGELOG.md` `[Unreleased]` → `[4.1.0]` (the Arduino publish workflow
+  fails unless the tag matches `library.properties`).
+- Release `dev → main` with an annotated tag (`v4.1.0` — the **minor
+  library** version; the wire version stays 4.0.0 everywhere).
+- Post-release housekeeping: set the `llp-spec` repository variable
+  `LLP_PROTOCOL_REF=main` once the library lands on `main` (the
+  `drift-watch` fallback is still `feature/v4.0.0`).
 - CI green: tests (full/lite/bits), fuzzer, robustness, corpus pins,
   budgets, examples, Java (if applicable).
 
@@ -161,7 +167,7 @@ In a scratch area (`temp/llp5_test/` or equivalent, never committed):
   error codes the corpus demands, in order, in every case except the
   `LLP_ERR_TIMEOUT` cases of `timing.json` when the timeout is disabled
   (those are documented as **full-only**; the other `timing.json` cases
-  still apply — see `V5-PROFILE.md`).
+  still apply — see `LITE-PROFILE.md`).
 - **`#ifdef` density:** the header must stay readable; the split-header
   fallback exists precisely for this risk.
 - **Budget gates:** never relax a gate without a measured justification
@@ -179,8 +185,8 @@ In a scratch area (`temp/llp5_test/` or equivalent, never committed):
    the corpus? (Must be yes; if not, the variant is rejected.)
 3. Should the lite profile also offer the 8-bit saturated timeout (item 6)
    or only the off switch (item 1)? Bench feedback decides.
-4. Versioning: `v5.0.0` as the library/tag version with the wire pinned at
-   4.0.0 — confirm naming across repos at release time.
+4. Versioning: the library release tag with the wire pinned at 4.0.0 —
+   resolved in §7 (minor release `v4.1.0`, no `v5`).
 
 ## 7. Phase 1 results (measured, 2026-12-26)
 
@@ -238,21 +244,21 @@ Findings:
   (`LLP4_PROFILE_LITE`, the diff is a handful of `#if` regions) — no separate
   header needed; (2) the corpus is exact on A+B (93/93 + 60/60, zero
   failures); (3) no 8-bit timeout variant — the lite profile only offers the
-  timeout opt-out; (4) release naming (`v5.0.0` library tag, wire 4.0.0)
-  stays open until Phase 5.
+  timeout opt-out; (4) release naming resolved: minor library release
+  `v4.1.0`, wire 4.0.0 (no `v5` generation).
 
 ## 8. Handoff — current state, next steps, working rules
 
-### Repositories and branches (local, not pushed yet)
+### Repositories and branches (PRs open, not merged yet)
 
-| Repo | Branch | Milestones on top of `dev` (exact commits: `git log --oneline dev..HEAD`) |
+| Repo | PR | Milestones — exact commits: `git log --oneline dev..HEAD` |
 |---|---|---|
-| `llp-protocol` | `feature/v5-lite` | plan + ADR-012 · Phase 1 results · Phase 2 implementation (with review fixes) · handoff · Phase 3 docs sync |
-| `llp-spec` | `docs/v5-lite` | V5-PROFILE · profile adjusted to measurements · Python reference re-vendored + `VENDOR.md` pin · implementation status · Phase 3 docs sync |
+| `llp-protocol` | #19 | plan + ADR-012 · Phase 1 results · Phase 2 implementation (with review fixes) · handoff · Phase 3 docs sync · naming: v4.1.0 |
+| `llp-spec` | #7 | LITE-PROFILE · profile adjusted to measurements · Python reference re-vendored + `VENDOR.md` pin · implementation status · Phase 3 docs sync · naming: v4.1.0 |
 
-`dev` and `main` are protected: the work reaches them through PRs (squash)
-from these branches; release `dev → main` with an annotated tag `v5.0.0`
-(the wire version stays 4.0.0).
+`dev` and `main` are protected: the work reaches them through PRs (squash);
+release `dev → main` with an annotated tag `v4.1.0` (the wire version stays
+4.0.0).
 
 ### What is implemented (Phase 2, `8e71433`)
 
@@ -275,13 +281,13 @@ from these branches; release `dev → main` with an annotated tag `v5.0.0`
   `-DLLP4_PROFILE_LITE=1`, examples compile/run in lite, CI runs `test_lite`.
 - Docs: README (low-resource profile section, parser-only table), ADR-012
   (updated with the Phase 1 decisions), `docs/CONFORMANCE.md`, `AGENTS.md`,
-  `llp-spec/docs/V5-PROFILE.md`.
+  `llp-spec/docs/LITE-PROFILE.md`.
 
 ### Next steps
 
 1. **Phase 3 (docs/normative sync) — done**: both branches are consistent
-   (`V5-PROFILE.md` non-normative, `SPEC-v4.md` untouched, lite entries in
-   `CHANGELOG.md`, companion links fixed); open the PRs to `dev` next.
+   (`LITE-PROFILE.md` non-normative, `SPEC-v4.md` untouched, lite entries in
+   `CHANGELOG.md`, companion links fixed); PRs #19 and #7 are open.
 2. **Phase 4 (consumer migration, one PR per consumer, after the library
    lands on `dev`)**:
    - `grbl-llp` (ATmega328P): upgrade the vendored `llp_v4.h`, evaluate the
@@ -293,14 +299,17 @@ from these branches; release `dev → main` with an annotated tag `v5.0.0`
      (reference: 1016 B → ~868 B expected; re-derive), re-flash and re-run the
      bench (calib/ramp/set/fade/noise/trunc/broadcast). Coordinate with the
      `led-attiny13` repository's own plan/hardware rules.
-   - CNC end-to-end: G-code + noise soak with mixed v4/v5 nodes on the bus.
+   - CNC end-to-end: G-code + noise soak with mixed v4 and lite builds on the
+     bus.
 3. **Phase 5 (release)**: PRs squashed to `dev` in both repos, release
-   `dev → main` with tag `v5.0.0` (library version; wire pinned at 4.0.0).
+   `dev → main` with tag `v4.1.0` (minor library release; wire pinned at
+   4.0.0).
 
 ### Working rules
 
-- **Wire unchanged**: v5 is a library/profile revision. Any wire change needs
-  a new ADR and a major bump, and starts in `llp-spec` (spec + vectors).
+- **Wire unchanged**: the lite profile is a minor, opt-in library feature
+  (release 4.1.0). Any wire change needs a new ADR and a major bump, and
+  starts in `llp-spec` (spec + vectors).
 - **Order of change**: `llp-spec` first, then implementations
   (`llp-protocol`, `llp-protocol-java`), then firmwares. A behaviour change
   goes in the C **and** in `scripts/llp_v4.py` in the same change; the

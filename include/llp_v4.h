@@ -65,7 +65,7 @@ extern "C" {
  * 1 = lite (low-resource profile) — the inter-byte timeout is compiled out and
  * the frame-state reset is shared. The wire format is identical; a lite parser
  * never reports LLP4_ERR_TIMEOUT and ignores `now_ms` (a truncated frame is
- * discarded at the next magic/resync). See llp-spec docs/V5-PROFILE.md.
+ * discarded at the next magic/resync). See llp-spec docs/LITE-PROFILE.md.
  */
 #ifndef LLP4_PROFILE_LITE
 #define LLP4_PROFILE_LITE 0
