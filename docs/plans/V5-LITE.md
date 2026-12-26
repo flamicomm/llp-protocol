@@ -1,7 +1,8 @@
 # LLP v5 — low-resource profile (implementation plan)
 
 **Status:** Phase 0–2 landed on `feature/v5-lite` (wire unchanged; see
-`include/llp_v4.h` and §7). Phases 3–5 (consumer migration, release) pending.
+`include/llp_v4.h`, §7 and §8). Phases 3–5 (consumer migration, release)
+pending.
 
 **Wire:** unchanged. LLP v5 speaks **wire v4.0.0** — the normative
 specification remains
@@ -236,3 +237,99 @@ Findings:
   failures); (3) no 8-bit timeout variant — the lite profile only offers the
   timeout opt-out; (4) release naming (`v5.0.0` library tag, wire 4.0.0)
   stays open until Phase 5.
+
+## 8. Handoff — current state, next steps, working rules
+
+### Repositories and branches (local, not pushed yet)
+
+| Repo | Branch | Commits on top of `dev` |
+|---|---|---|
+| `llp-protocol` | `feature/v5-lite` | `24e0f66` plan + ADR-012 · `b5b98c0` Phase 1 results · `8e71433` Phase 2 implementation (with review fixes) |
+| `llp-spec` | `docs/v5-lite` | `79f33af` V5-PROFILE · `c745cdb` profile adjusted to measurements · `c45543d` Python reference re-vendored + `VENDOR.md` pin |
+
+`dev` and `main` are protected: the work reaches them through PRs (squash)
+from these branches; release `dev → main` with an annotated tag `v5.0.0`
+(the wire version stays 4.0.0).
+
+### What is implemented (Phase 2, `8e71433`)
+
+- `include/llp_v4.h`: `LLP4_PROFILE_LITE` (default 0 = full, unchanged; 1 =
+  lite: inter-byte timeout compiled out, shared `static inline`
+  `llp4_parser_reset_frame`, `timeout_ms`/`last_byte_time` fields removed from
+  the struct). Full profile preprocessed tokens are identical to the base
+  commit. Guards and `p->error` semantics are the same in both profiles.
+- Tests: `[env:test_lite]` (`pio test -e test_lite`, 48 tests: the three
+  timeout-specific tests are excluded, `test_v4_lite_ignores_gaps` runs, the
+  decode-vector test skips the 8 cases that expect `LLP_ERR_TIMEOUT`).
+- `scripts/llp_v4.py`: `Parser(profile="full"|"lite")` + self-test; re-vendored
+  in `llp-spec/reference/llp_v4.py` with the `VENDOR.md` pin updated.
+- `scripts/measure_v4.py`: parser-only Gate 0 table (full `micro-bits` 656 B /
+  lite 510 B on ATmega328P; host 745/632 B; RAM 17→13 B AVR) and lite budgets
+  (`avr_parser_flash` 700, `avr_lite_parser_ram` 16, `avr_lite_parser_flash`
+  550); README tables are generated with `--update-readme` and checked with
+  `--check-readme`.
+- Robustness/examples/CI: fuzzer and noise report also run with
+  `-DLLP4_PROFILE_LITE=1`, examples compile/run in lite, CI runs `test_lite`.
+- Docs: README (low-resource profile section, parser-only table), ADR-012
+  (updated with the Phase 1 decisions), `docs/CONFORMANCE.md`, `AGENTS.md`,
+  `llp-spec/docs/V5-PROFILE.md`.
+
+### Next steps
+
+1. **Phase 3 (docs/normative sync)**: confirm the two PRs are consistent
+   (V5-PROFILE is non-normative; `SPEC-v4.md` stays the wire norm).
+2. **Phase 4 (consumer migration, one PR per consumer, after the library
+   lands on `dev`)**:
+   - `grbl-llp` (ATmega328P): upgrade the vendored `llp_v4.h`, evaluate the
+     lite profile, measure before/after, run its suite.
+   - `esp8266-llp-bridge`: usually stays on full; header upgrade for parity.
+   - `llp-protocol-java`: parity review only (profile is a C concern).
+   - `led-attiny13` (ATtiny13A): re-vendor `include/llp_v4.h`, build with
+     `-DLLP4_PROFILE_LITE=1 -DLLP4_CRC_TABLE=0`, re-measure the firmware
+     (reference: 1016 B → ~868 B expected; re-derive), re-flash and re-run the
+     bench (calib/ramp/set/fade/noise/trunc/broadcast). Coordinate with the
+     `led-attiny13` repository's own plan/hardware rules.
+   - CNC end-to-end: G-code + noise soak with mixed v4/v5 nodes on the bus.
+3. **Phase 5 (release)**: PRs squashed to `dev` in both repos, release
+   `dev → main` with tag `v5.0.0` (library version; wire pinned at 4.0.0).
+
+### Working rules
+
+- **Wire unchanged**: v5 is a library/profile revision. Any wire change needs
+  a new ADR and a major bump, and starts in `llp-spec` (spec + vectors).
+- **Order of change**: `llp-spec` first, then implementations
+  (`llp-protocol`, `llp-protocol-java`), then firmwares. A behaviour change
+  goes in the C **and** in `scripts/llp_v4.py` in the same change; the
+  vendored copy in `llp-spec/reference/` is re-vendored and re-pinned
+  (`reference/VENDOR.md`, `tools/check_vendor.py`).
+- **Corpus is the contract**: never edit `vectors/` or the emitted fixture by
+  hand; regenerate with the tools (`sh scripts/sync_corpus.sh`,
+  `build_vectors.py --emit-c`).
+- **No volatile numbers in docs without the command**: sizes come from
+  `scripts/measure_v4.py` (core and parser-only tables) and the Gate 0 method;
+  budgets are gates (`--budget`, `src/llp_v4_check.c` static asserts) and are
+  not relaxed without a measured justification.
+- **Measurement caveat**: the core-flash source of `measure_v4.py` specialises
+  the inlined parser (single feed from a fresh parser); use the parser-only
+  Gate 0 table to compare profiles.
+- **Git**: branches `feature/<scope>-<slug>` / `docs/<slug>` from `dev`;
+  Conventional Commits in Spanish; code, comments and docs in English;
+  squash PRs to `dev`; release `dev → main` with an annotated tag.
+- **Scratch work** goes under `/tmp/opencode/...` (never committed); the
+  protocol repos never touch serial ports or hardware.
+- **Review loop**: before committing a milestone, delegate a read-only code
+  review to the `general` subagent with model
+  `opencode-go/glm-5.3#max`; the report comes in Spanish with severity
+  `[BLOCKER]/[MAJOR]/[MINOR]/[NIT]`, `file:line`, why it matters and a
+  concrete proposal. Evaluate the report, apply the agreed fixes, re-run the
+  checks; if something is disputed, discuss it with the reviewer (same
+  subagent session) before deciding.
+- **Checks to run before committing**: `pio test -e test`, `-e test_bits`,
+  `-e test_lite`; `python3 scripts/check_corpus.py --spec-dir ../llp-spec`;
+  `python3 scripts/llp_v4.py --self-test`; `scripts/llp_v4_rel.py --self-test`;
+  `sh scripts/check_robustness.sh`; `sh scripts/check_examples.sh`;
+  `python3 scripts/measure_v4.py --budget --toolchains avr,host` and
+  `--check-readme`; in `llp-spec`: `tools/check_vendor.py`,
+  `tools/build_vectors.py --check`, `tools/validate_vectors.py`,
+  `tools/selftest_reference.py`, `tools/selftest_reliability.py`,
+  `tools/check_schema.py`.
