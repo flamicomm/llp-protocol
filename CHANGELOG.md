@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Planned
+- RS485 multi-node example
+- LoRa integration example
+- Advanced retransmission patterns
+- Fragmentation support for large payloads
+- Hardware CRC acceleration (STM32, etc.)
+
+## [4.1.0] - 2026-12-26
+
+**Low-resource (lite) profile — wire format 4.0.0 unchanged.** Opt-in minor
+release: `LLP4_PROFILE_LITE=1` compiles out the inter-byte timeout and shares
+the frame-state reset; the default (`full`) profile keeps the v4 behaviour
+(identical preprocessed tokens). v4 and lite builds interoperate on the same
+bus with no negotiation.
+
 ### Added
 - `test/test_v4.c`: normative CRC KAT — `llp4_crc16("123456789") == 0x29B1`
   (SPEC-v4 §4) — plus a `WAIT_MAGIC2` timeout case (`0xAA`, gap, `0x55` →
@@ -118,13 +133,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 - `scripts/gen_vectors_v4.py`: duplicate generator. The single generator is
   `llp-spec/tools/build_vectors.py`, invoked through `scripts/sync_corpus.sh`.
-
-### Planned
-- RS485 multi-node example
-- LoRa integration example
-- Advanced retransmission patterns
-- Fragmentation support for large payloads
-- Hardware CRC acceleration (STM32, etc.)
 
 ## [4.0.0] - 2026-11-03
 

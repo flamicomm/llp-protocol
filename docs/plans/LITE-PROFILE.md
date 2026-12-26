@@ -1,7 +1,8 @@
 # LLP v4 — low-resource (lite) profile (implementation plan)
 
-**Status:** Phases 1–3 landed (PR #19; wire unchanged; see `include/llp_v4.h`,
-§7 and §8). Phases 4–5 (consumer migration, release) pending.
+**Status:** Phases 1–4 complete; release `v4.1.0` (wire `v4.0.0` unchanged; see
+`include/llp_v4.h`, §7 and §8). Consumers migrated (grbl-llp #32,
+esp8266-llp-bridge #8, llp-protocol-java parity, led-attiny13 handoff).
 
 **Wire:** unchanged. The lite profile speaks **wire v4.0.0** — the normative
 specification remains
@@ -12,7 +13,7 @@ and full v4 nodes interoperate on the same bus. Decision record:
 [ADR-012](../DECISIONS.md).
 
 **Companion document (non-normative profile guide):**
-[`llp-spec/docs/LITE-PROFILE.md`](https://github.com/flamicomm/llp-spec/blob/dev/docs/LITE-PROFILE.md).
+[`llp-spec/docs/LITE-PROFILE.md`](https://github.com/flamicomm/llp-spec/blob/main/docs/LITE-PROFILE.md).
 
 ---
 
@@ -77,7 +78,7 @@ implementing each one.
 | 2 | **Unified resync reset**: one minimal-state reset routine instead of separate `begin`/`fail`/`discard` bodies with repeated stores | ~30–50 B | None: same error codes, same order of events |
 | 3 | **Guard-free init** in the lite profile (guards stay in `full`) | ~20 B | None (the init contract stays documented; `full` keeps the runtime guards) |
 | 4 | **`error` only on failure** (no `p->error = LLP4_OK` store on every byte) | ~10–20 B | None |
-| 5 | **Bitwise CRC by default** in lite (table stays available) | ~84 B vs nibble table | None on the wire |
+| 5 | **Bitwise CRC recommended** for lite (`LLP4_CRC_TABLE=0`); the header keeps `LLP4_CRC_TABLE` default 1 in both profiles | ~84 B vs nibble table | None on the wire |
 | 6 | Optional 8-bit saturated `now_ms` compare when a timeout is kept | ~10–20 B | None (wrap-safe semantics documented) |
 
 **Reference target:** parser ~642 B → **~450–500 B**; the led-attiny13
@@ -155,9 +156,10 @@ In a scratch area (`temp/lite_test/` or equivalent, never committed):
   fails unless the tag matches `library.properties`).
 - Release `dev → main` with an annotated tag (`v4.1.0` — the **minor
   library** version; the wire version stays 4.0.0 everywhere).
-- Post-release housekeeping: set the `llp-spec` repository variable
-  `LLP_PROTOCOL_REF=main` once the library lands on `main` (the
-  `drift-watch` fallback is still `feature/v4.0.0`).
+- Post-release: the `llp-spec` `drift-watch` follows `dev` by default
+  (llp-spec #8); set the `LLP_PROTOCOL_REF` repository variable to `main`
+  if it should track the released branch only (they are equal once `main`
+  lands).
 - CI green: tests (full/lite/bits), fuzzer, robustness, corpus pins,
   budgets, examples, Java (if applicable).
 
@@ -249,12 +251,13 @@ Findings:
 
 ## 8. Handoff — current state, next steps, working rules
 
-### Repositories and branches (PRs open, not merged yet)
+### Repositories and branches (all work merged; release `v4.1.0`)
 
-| Repo | PR | Milestones — exact commits: `git log --oneline dev..HEAD` |
-|---|---|---|
-| `llp-protocol` | #19 | plan + ADR-012 · Phase 1 results · Phase 2 implementation (with review fixes) · handoff · Phase 3 docs sync · naming: v4.1.0 |
-| `llp-spec` | #7 | LITE-PROFILE · profile adjusted to measurements · Python reference re-vendored + `VENDOR.md` pin · implementation status · Phase 3 docs sync · naming: v4.1.0 |
+| Repo | Merged work |
+|---|---|
+| `llp-protocol` | #19 lite profile (squashed to `dev`, `1071328`); release PR for `v4.1.0` |
+| `llp-spec` | #7 `LITE-PROFILE.md` + Python reference (`d680af1`); #8 reference pin + drift-watch fallback `dev` (`8c6c8d4`) |
+| consumers | grbl-llp #32 (full, header + vendor pin/check), esp8266-llp-bridge #8 (full, header + `llp.py` pins), llp-protocol-java (parity, no change), led-attiny13 (handoff checklist) |
 
 `dev` and `main` are protected: the work reaches them through PRs (squash);
 release `dev → main` with an annotated tag `v4.1.0` (the wire version stays
@@ -287,23 +290,18 @@ release `dev → main` with an annotated tag `v4.1.0` (the wire version stays
 
 1. **Phase 3 (docs/normative sync) — done**: both branches are consistent
    (`LITE-PROFILE.md` non-normative, `SPEC-v4.md` untouched, lite entries in
-   `CHANGELOG.md`, companion links fixed); PRs #19 and #7 are open.
-2. **Phase 4 (consumer migration, one PR per consumer, after the library
-   lands on `dev`)**:
-   - `grbl-llp` (ATmega328P): upgrade the vendored `llp_v4.h`, evaluate the
-     lite profile, measure before/after, run its suite.
-   - `esp8266-llp-bridge`: usually stays on full; header upgrade for parity.
-   - `llp-protocol-java`: parity review only (profile is a C concern).
-   - `led-attiny13` (ATtiny13A): re-vendor `include/llp_v4.h`, build with
-     `-DLLP4_PROFILE_LITE=1 -DLLP4_CRC_TABLE=0`, re-measure the firmware
-     (reference: 1016 B → ~868 B expected; re-derive), re-flash and re-run the
-     bench (calib/ramp/set/fade/noise/trunc/broadcast). Coordinate with the
-     `led-attiny13` repository's own plan/hardware rules.
-   - CNC end-to-end: G-code + noise soak with mixed v4 and lite builds on the
-     bus.
-3. **Phase 5 (release)**: PRs squashed to `dev` in both repos, release
-   `dev → main` with tag `v4.1.0` (minor library release; wire pinned at
-   4.0.0).
+   `CHANGELOG.md`, companion links fixed); PRs #19 and #7 merged.
+2. **Phase 4 (consumer migration) — done**: `grbl-llp` #32 (evaluated lite,
+   stays on full: it needs the inter-byte timeout), `esp8266-llp-bridge` #8
+   (stays on full; header + Python reference pins), `llp-protocol-java`
+   (parity verified: corpus manifest unchanged, 264 tests green, no change),
+   `led-attiny13` (handoff checklist; runs in its own session), CNC
+   end-to-end procedure documented for the bench (see §4, Phase 4).
+3. **Phase 5 (release) — this PR**: release commit (`library.properties`
+   `version=4.1.0`, `CHANGELOG [4.1.0] - 2026-12-26`), `dev → main` in both
+   repos and annotated tag `v4.1.0` (minor library release; wire pinned at
+   4.0.0). `led-attiny13` integration and the bench soak remain outside this
+   repository (separate session/hardware).
 
 ### Working rules
 
