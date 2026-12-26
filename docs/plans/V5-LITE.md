@@ -177,3 +177,62 @@ In a scratch area (`temp/llp5_test/` or equivalent, never committed):
    or only the off switch (item 1)? Bench feedback decides.
 4. Versioning: `v5.0.0` as the library/tag version with the wire pinned at
    4.0.0 — confirm naming across repos at release time.
+
+## 7. Phase 1 results (measured, 2026-12-26)
+
+Method: scratch variants of `include/llp_v4.h` (never committed), `avr-gcc
+7.3.0 -Os`; parser-only flash is the Gate 0 delta (`probe.o` minus
+`baseline.o`, no LTO) on ATtiny13A / ATmega328P, and the same method with the
+host `cc`. Conformance: the vendored corpus fixture
+(`test/v4_vectors_generated.h`, 60 encode + 101 decode cases) run against
+each variant. Variants:
+
+- **A** — inter-byte timeout compiled out; `timeout_ms` and `last_byte_time`
+  fields removed (the `llp4_parser_init` signature is unchanged, the argument
+  is ignored).
+- **B** — A + one `static inline` reset routine (`llp4_parser_reset_frame`)
+  shared by discard/begin/fail.
+- **C** — B + guard-free `llp4_parser_init`.
+- **D** — C + `p->error` written only on failure.
+
+| Variant | ATtiny13A parser | Δ | RAM | ATmega328P parser | Δ | host parser | Δ | Corpus |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| v4 baseline | 642 B | — | 17 B | 656 B | — | 745 B | — | 60/60 enc, 101/101 dec |
+| A (timeout off) | 550 B | −92 | 13 B | 564 B | −92 | 678 B | −67 | 60/60, 93/93* |
+| B (A + unified reset, `static inline`) | **494 B** | **−148** | **13 B** | **510 B** | **−146** | **632 B** | **−113** | 60/60, 93/93* |
+| C (B + guard-free init) | 494 B | −148 | 13 B | 510 B | −146 | 632 B | −113 | 60/60, 93/93* |
+| D (C + error only on failure) | 490 B | −152 | 13 B | 506 B | −150 | 625 B | −120 | 60/60, 93/93* |
+
+\* The 8 decode cases whose expected errors include `LLP_ERR_TIMEOUT` are
+skipped when the timeout is disabled (documented full-only). All other cases —
+including the 4 `timing.json` cases that do not expect a timeout — pass
+unchanged, with identical frames, error codes and ordering.
+
+Findings:
+
+- **A+B is the lite profile**: 494 B on ATtiny13A (−148 B, −23 %), 510 B on
+  ATmega328P (−146 B), 632 B on the host (−113 B); RAM 13 B (−4 B). On the
+  reference ATtiny13A firmware (1016 B) the parser saving would leave roughly
+  ~150 B free (estimate; re-derive after Phase 4 integration).
+- **Guard-free init (C) is dropped**: the guards fold away when `init` is
+  called with constant arguments (0 B on Gate 0) and cost only 8 B when called
+  with runtime arguments — not worth removing the NULL-buffer and timeout
+  clamp contracts. Keep the guards in both profiles.
+- **Error-only-on-failure (D) is dropped**: 4 B (ATtiny13A/ATmega328P), 7 B
+  (host) at the cost of `p->error` being stale after a successful byte and a
+  C-suite assertion (`p.error == LLP4_OK` on success) that would need a
+  profile branch. Keep the v4 semantics.
+- **Unified reset (B)** is portable C99 as `static inline` (no warnings, no
+  GCC attribute needed): GCC at `-Os` still emits one out-of-line copy and
+  calls it from the three sites.
+- **Measurement caveat**: the `scripts/measure_v4.py` "core flash" source
+  feeds a single byte from a freshly initialized parser, so GCC specializes
+  the inlined parser (the core figure is smaller than the parser alone). For
+  profile comparisons use the Gate 0 parser-only method; the `measure_v4.py`
+  table remains the reference for the full profile as published.
+- **Open questions resolved**: (1) macro in the same header
+  (`LLP4_PROFILE_LITE`, the diff is a handful of `#if` regions) — no separate
+  header needed; (2) the corpus is exact on A+B (93/93 + 60/60, zero
+  failures); (3) no 8-bit timeout variant — the lite profile only offers the
+  timeout opt-out; (4) release naming (`v5.0.0` library tag, wire 4.0.0)
+  stays open until Phase 5.
