@@ -300,24 +300,30 @@ The wire format stays exactly v4.0.0 — magic, `LEN`, `CHANNEL`,
 CRC16-CCITT-FALSE, byte stuffing, resync semantics and error codes — so v4
 and v5 nodes interoperate on the same bus with no negotiation, and the
 specification keeps its major version. v5 ships a documented
-**low-resource profile** ("lite") as opt-in compile-time options: timeout
-check removable, one unified resync reset instead of three store-heavy
-routines, guard-free init, error stored only on failure, bitwise CRC by
-default. The **full** profile remains the default and remains conformant to
-the whole v4 corpus; the lite profile is conformant to every corpus category
-except `timing.json` (the timeout category), which is documented as
-full-only when the timeout is disabled. The implementation plan, variants
-and migration steps live in
-[`docs/plans/V5-LITE.md`](plans/V5-LITE.md); the non-normative profile
-guide lives in `llp-spec/docs/V5-PROFILE.md`.
+**low-resource profile** ("lite", `LLP4_PROFILE_LITE=1`) as opt-in
+compile-time options: the inter-byte timeout is compiled out and the
+frame-state reset is one shared routine instead of three store-heavy bodies.
+The **full** profile remains the default and remains conformant to the whole
+v4 corpus; the lite profile is conformant to every corpus category except
+`timing.json` (the timeout category), which is documented as full-only when
+the timeout is disabled. Phase 1 measured guard-free init and
+error-only-on-failure and **rejected** them (the guards fold away with
+constant arguments and cost only a few bytes with runtime ones; the per-byte
+error store is kept), so the guards and the `p->error` semantics are the same
+in both profiles, and `LLP4_CRC_TABLE` keeps its default (pair lite with
+`LLP4_CRC_TABLE=0` for the smallest flash). The implementation plan,
+measurements and migration steps live in
+[`docs/plans/V5-LITE.md`](plans/V5-LITE.md); the non-normative profile guide
+lives in `llp-spec/docs/V5-PROFILE.md`.
 
 **Consequences.**
 - Same wire: no major bump of the specification, no dual-format mode, no
   migration risk on the bus. "v5" is the library version that ships the
   profile; the wire version stays 4.0.0 everywhere.
-- 1–2 KB MCUs gain an estimated ~150–200 B of parser flash (reference
-  measurement; re-derive with the Gate 0 method and
-  `scripts/measure_v4.py --budget` before trusting any number).
+- 1–2 KB MCUs gain an estimated ~150 B of parser flash and 4 B of parser RAM
+  (Phase 1 reference measurement on the ATtiny13A: 642 -> 494 B and 17 -> 13 B;
+  re-derive with the Gate 0 method and `scripts/measure_v4.py --budget`
+  before trusting any number).
 - The observable difference of the lite profile is limited to
   `LLP_ERR_TIMEOUT` not being reported when the timeout is disabled: a
   truncated frame is then discarded at the next magic/resync instead of by

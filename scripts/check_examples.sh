@@ -34,6 +34,11 @@ cc -Os -std=c99 -Wall -Wextra -I include \
     examples/v4/host_posix/host_posix.c -o "$OUT_DIR/host_posix"
 "$OUT_DIR/host_posix" --selftest
 
+echo "== host_posix (lite profile) =="
+cc -Os -std=c99 -Wall -Wextra -DLLP4_PROFILE_LITE=1 -I include \
+    examples/v4/host_posix/host_posix.c -o "$OUT_DIR/host_posix_lite"
+"$OUT_DIR/host_posix_lite" --selftest
+
 echo "== avr_baremetal =="
 if AVR_GCC=$(find_avr_gcc); then
     "$AVR_GCC" -mmcu=atmega328p -Os -std=c99 -Wall -Wextra -I include \
@@ -43,6 +48,10 @@ if AVR_GCC=$(find_avr_gcc); then
         "$AVR_SIZE" --format=avr --mcu=atmega328p "$OUT_DIR/avr_baremetal.elf" |
             sed -n '3,6p'
     fi
+    echo "== avr_baremetal (lite profile) =="
+    "$AVR_GCC" -mmcu=atmega328p -Os -std=c99 -Wall -Wextra \
+        -DLLP4_PROFILE_LITE=1 -I include \
+        examples/v4/avr_baremetal/main.c -o "$OUT_DIR/avr_baremetal_lite.elf"
 else
     echo "avr-gcc not found: skipping the AVR example"
 fi

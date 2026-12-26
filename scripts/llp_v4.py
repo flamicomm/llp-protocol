@@ -22,6 +22,11 @@ like ``llp4_parser_init()`` in ``include/llp_v4.h`` — ``0`` selects
 ``DEFAULT_TIMEOUT_MS`` and anything above ``TIMEOUT_MAX_MS`` is clamped to it,
 because a longer gap cannot be represented by the 16-bit comparison.
 
+The LLP v5 lite profile (``Parser(profile="lite")``, mirror of the C macro
+``LLP4_PROFILE_LITE``) compiles the inter-byte timeout out: ``timeout_ms`` is
+ignored, ``LLP_ERR_TIMEOUT`` is never reported and a truncated frame is
+discarded at the next magic/resync. The wire format is identical.
+
 Run ``python3 scripts/llp_v4.py --self-test`` to check the guards against the C
 contract.
 """
@@ -44,6 +49,10 @@ ERR_CRC = "LLP_ERR_CRC"
 ERR_LEN = "LLP_ERR_LEN"
 ERR_TIMEOUT = "LLP_ERR_TIMEOUT"
 ERR_SYNC = "LLP_ERR_SYNC"
+
+# Parser profiles (mirror of LLP4_PROFILE_LITE in include/llp_v4.h)
+PROFILE_FULL = "full"
+PROFILE_LITE = "lite"
 
 
 # --------------------------------------------------------------------------
@@ -120,11 +129,16 @@ def clamp_timeout(timeout_ms: int) -> int:
 class Parser:
     """Byte-at-a-time parser. Events are returned in detection order."""
 
-    def __init__(self, capacity: int = MAX_PAYLOAD, timeout_ms: int = DEFAULT_TIMEOUT_MS):
+    def __init__(self, capacity: int = MAX_PAYLOAD, timeout_ms: int = DEFAULT_TIMEOUT_MS,
+                 profile: str = PROFILE_FULL):
         if not 0 <= capacity <= MAX_PAYLOAD:
             raise ValueError("capacity out of range 0..255")
+        if profile not in (PROFILE_FULL, PROFILE_LITE):
+            raise ValueError(f"unknown profile: {profile!r}")
         self.capacity = capacity
-        self.timeout_ms = clamp_timeout(timeout_ms)
+        self.profile = profile
+        # Lite profile: the inter-byte timeout is compiled out (no timeout_ms).
+        self.timeout_ms = None if profile == PROFILE_LITE else clamp_timeout(timeout_ms)
         self.reset()
 
     def reset(self) -> None:
@@ -161,25 +175,26 @@ class Parser:
     def feed(self, byte: int, now_ms: int) -> list[tuple]:
         """Feed one byte. Returns a list of events:
 
-        ("frame", channel, payload) | ("error", CODE) | ("timeout",)
+        ("frame", channel, payload) | ("error", CODE)
         """
         events: list[tuple] = []
         byte &= 0xFF
 
-        if self.state != WAIT_MAGIC1:
-            if (now_ms - self.last_byte_time) & 0xFFFF > self.timeout_ms:
-                self.timeouts += 1
-                self.frames_error += 1
-                events.append(("error", ERR_TIMEOUT))
-                self.state = WAIT_MAGIC1
-                self.escape_pending = 0
-                self.payload = bytearray()
-                self.last_byte_time = now_ms & 0xFFFF
-                if byte == MAGIC1:
-                    self.state = WAIT_MAGIC2
-                return events
+        if self.profile == PROFILE_FULL:
+            if self.state != WAIT_MAGIC1:
+                if (now_ms - self.last_byte_time) & 0xFFFF > self.timeout_ms:
+                    self.timeouts += 1
+                    self.frames_error += 1
+                    events.append(("error", ERR_TIMEOUT))
+                    self.state = WAIT_MAGIC1
+                    self.escape_pending = 0
+                    self.payload = bytearray()
+                    self.last_byte_time = now_ms & 0xFFFF
+                    if byte == MAGIC1:
+                        self.state = WAIT_MAGIC2
+                    return events
 
-        self.last_byte_time = now_ms & 0xFFFF
+            self.last_byte_time = now_ms & 0xFFFF
 
         if self.state not in (WAIT_MAGIC1, WAIT_MAGIC2):
             if self.escape_pending:
@@ -272,6 +287,28 @@ def _self_test() -> int:
         events.extend(parser.feed(byte, index))  # 1 ms per byte
     check("a 1 ms/byte frame survives the clamped timeout",
           events == [("frame", 0, b"ok\n")])
+
+    # LLP v5 lite profile (mirror of LLP4_PROFILE_LITE in include/llp_v4.h):
+    # the inter-byte timeout is compiled out, so huge gaps never time out.
+    check("lite profile has no timeout", Parser(profile=PROFILE_LITE).timeout_ms is None)
+    lite = Parser(profile=PROFILE_LITE)
+    lite_events: list[tuple] = []
+    for index, byte in enumerate(frame):
+        lite_events.extend(lite.feed(byte, index * 5000))
+    check("lite profile ignores huge inter-byte gaps",
+          lite_events == [("frame", 0, b"ok\n")])
+    full = Parser(timeout_ms=100)
+    full_events: list[tuple] = []
+    for index, byte in enumerate(frame):
+        full_events.extend(full.feed(byte, index * 5000))
+    check("full profile still times out on huge gaps",
+          any(event == ("error", ERR_TIMEOUT) for event in full_events))
+    try:
+        Parser(profile="bogus")
+        bad_profile_rejected = False
+    except ValueError:
+        bad_profile_rejected = True
+    check("unknown profile is rejected", bad_profile_rejected)
 
     failed = [name for name, ok in results if not ok]
     if failed:

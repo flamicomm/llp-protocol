@@ -1,7 +1,7 @@
 # LLP v5 — low-resource profile (implementation plan)
 
-**Status:** plan (Phase 0 deliverable). Not implemented yet; nothing in this
-document changes the wire.
+**Status:** Phase 0–2 landed on `feature/v5-lite` (wire unchanged; see
+`include/llp_v4.h` and §7). Phases 3–5 (consumer migration, release) pending.
 
 **Wire:** unchanged. LLP v5 speaks **wire v4.0.0** — the normative
 specification remains

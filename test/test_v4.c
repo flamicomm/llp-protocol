@@ -95,6 +95,7 @@ void test_v4_decode_vectors(void)
 {
     uint8_t payload_buf[256];
     size_t i;
+    size_t checked = 0;
 
     /* Corpus pin: 101 decode cases (decode + errors + timing + channels +
      * payload + streams) from llp-spec's canonical corpus; the 3 R1 decode
@@ -108,6 +109,23 @@ void test_v4_decode_vectors(void)
         uint16_t step;
         uint8_t frames = 0;
         uint8_t errors = 0;
+
+#if LLP4_PROFILE_LITE
+        /* Lite profile: the inter-byte timeout is compiled out, so the cases
+         * that expect LLP_ERR_TIMEOUT are full-only (llp-spec V5-PROFILE §3). */
+        {
+            uint8_t e;
+            uint8_t expects_timeout = 0;
+            for (e = 0; e < c->error_count; e++) {
+                if (c->errors[e] == LLP4_ERR_TIMEOUT) {
+                    expects_timeout = 1;
+                }
+            }
+            if (expects_timeout) {
+                continue;
+            }
+        }
+#endif
 
         llp4_parser_init(&p, payload_buf, c->capacity, c->timeout_ms);
 
@@ -160,7 +178,15 @@ void test_v4_decode_vectors(void)
         TEST_ASSERT_EQUAL_UINT8_MESSAGE(c->timeouts, (uint8_t)p.timeouts, c->id);
         TEST_ASSERT_EQUAL_UINT8((uint8_t)(c->error_count), (uint8_t)p.frames_error);
 #endif
+        checked++;
     }
+
+#if LLP4_PROFILE_LITE
+    /* Every decode case without an expected timeout still runs in lite. */
+    TEST_ASSERT_EQUAL_UINT16(93, (uint16_t)checked);
+#else
+    TEST_ASSERT_EQUAL_UINT16(101, (uint16_t)checked);
+#endif
 }
 
 /* ------------------------------------------------------------------------- */
@@ -319,6 +345,7 @@ void test_v4_parser_init_null_buffer_forces_zero_capacity(void)
 /* Registry: timeout_ms accepted 0 (any inter-byte gap times out, so no
  * multi-byte frame can arrive) and values above the 16-bit wrap-safe limit.
  * init clamps both. */
+#if !LLP4_PROFILE_LITE
 void test_v4_parser_init_clamps_timeout(void)
 {
     static const uint8_t frame3[] = {0xAA, 0x55, 0x03, 0x00,
@@ -347,6 +374,7 @@ void test_v4_parser_init_clamps_timeout(void)
     TEST_ASSERT_EQUAL_INT(LLP4_EV_FRAME, rc);
     TEST_ASSERT_EQUAL_UINT8(3, p.length);
 }
+#endif /* !LLP4_PROFILE_LITE */
 
 void test_v4_capacity_error_before_payload(void)
 {
@@ -387,6 +415,7 @@ void test_v4_bad_crc_is_not_delivered_then_recovers(void)
     TEST_ASSERT_EQUAL_HEX8_ARRAY(good + 4, buf, 3);
 }
 
+#if !LLP4_PROFILE_LITE
 void test_v4_timeout_wraps_at_16_bits(void)
 {
     static const uint8_t frame[] = {0xAA, 0x55, 0x03, 0x00,
@@ -405,10 +434,12 @@ void test_v4_timeout_wraps_at_16_bits(void)
     TEST_ASSERT_EQUAL_INT(LLP4_EV_FRAME, rc);
     TEST_ASSERT_EQUAL_UINT8(3, p.length);
 }
+#endif /* !LLP4_PROFILE_LITE */
 
 /* Registry (L-M4): a stray 0xAA followed by a gap is a half magic, and the
  * inter-byte timeout applies to WAIT_MAGIC2 too. The offending byte is
  * re-examined as a magic, so the link recovers on the next frame. */
+#if !LLP4_PROFILE_LITE
 void test_v4_timeout_while_waiting_for_magic2(void)
 {
     static const uint8_t good[] = {0xAA, 0x55, 0x03, 0x00,
@@ -457,3 +488,27 @@ void test_v4_timeout_while_waiting_for_magic2(void)
     TEST_ASSERT_EQUAL_INT(LLP4_EV_FRAME, rc);
     TEST_ASSERT_EQUAL_UINT8(3, p.length);
 }
+#endif /* !LLP4_PROFILE_LITE */
+
+#if LLP4_PROFILE_LITE
+/* Lite profile: the inter-byte timeout is compiled out, so a huge gap between
+ * bytes never aborts the frame and LLP_ERR_TIMEOUT is never reported. */
+void test_v4_lite_ignores_gaps(void)
+{
+    static const uint8_t frame3[] = {0xAA, 0x55, 0x03, 0x00,
+                                     0x6F, 0x6B, 0x0A, 0x08, 0xDB};
+    llp4_parser_t p;
+    uint8_t buf[8];
+    size_t i;
+    int rc = LLP4_EV_NONE;
+
+    llp4_parser_init(&p, buf, sizeof(buf), 100);
+    for (i = 0; i < sizeof(frame3); i++) {
+        rc = llp4_parser_feed(&p, frame3[i], (uint16_t)(i * 5000u));
+        TEST_ASSERT_NOT_EQUAL(-LLP4_ERR_TIMEOUT, rc);
+    }
+    TEST_ASSERT_EQUAL_INT(LLP4_EV_FRAME, rc);
+    TEST_ASSERT_EQUAL_UINT8(3, p.length);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(frame3 + 4, buf, 3);
+}
+#endif /* LLP4_PROFILE_LITE */

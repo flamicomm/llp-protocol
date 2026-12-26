@@ -1,5 +1,7 @@
 #include <unity.h>
 
+#include "llp_v4.h"
+
 void setUp(void) {}
 void tearDown(void) {}
 
@@ -16,11 +18,20 @@ void test_v4_encode_empty_payload(void);
 void test_v4_encoder_stuffs_everything_but_magic(void);
 void test_v4_zero_capacity_accepts_only_empty_payload(void);
 void test_v4_parser_init_null_buffer_forces_zero_capacity(void);
+#if !LLP4_PROFILE_LITE
 void test_v4_parser_init_clamps_timeout(void);
+#endif
 void test_v4_capacity_error_before_payload(void);
 void test_v4_bad_crc_is_not_delivered_then_recovers(void);
+#if !LLP4_PROFILE_LITE
 void test_v4_timeout_wraps_at_16_bits(void);
+#endif
+#if !LLP4_PROFILE_LITE
 void test_v4_timeout_while_waiting_for_magic2(void);
+#endif
+#if LLP4_PROFILE_LITE
+void test_v4_lite_ignores_gaps(void);
+#endif
 
 /* Ring helper (include/llp_v4_ring.h) */
 void test_v4_ring_init(void);
@@ -78,11 +89,20 @@ int main(void)
     RUN_TEST(test_v4_encoder_stuffs_everything_but_magic);
     RUN_TEST(test_v4_zero_capacity_accepts_only_empty_payload);
     RUN_TEST(test_v4_parser_init_null_buffer_forces_zero_capacity);
+#if !LLP4_PROFILE_LITE
     RUN_TEST(test_v4_parser_init_clamps_timeout);
+#endif
     RUN_TEST(test_v4_capacity_error_before_payload);
     RUN_TEST(test_v4_bad_crc_is_not_delivered_then_recovers);
+#if !LLP4_PROFILE_LITE
     RUN_TEST(test_v4_timeout_wraps_at_16_bits);
+#endif
+#if !LLP4_PROFILE_LITE
     RUN_TEST(test_v4_timeout_while_waiting_for_magic2);
+#endif
+#if LLP4_PROFILE_LITE
+    RUN_TEST(test_v4_lite_ignores_gaps);
+#endif
 
     /* Ring helper */
     RUN_TEST(test_v4_ring_init);
