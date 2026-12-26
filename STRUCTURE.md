@@ -8,7 +8,7 @@ conformance corpus and the checks that gate them.
 
 ```
 llp-protocol/
-├── platformio.ini                  # native test envs (table + bitwise CRC) + cross-compile envs
+├── platformio.ini                  # native test envs (table + bitwise CRC + lite) + cross-compile envs
 ├── library.properties              # Arduino Library Manager metadata
 │
 ├── include/
@@ -21,7 +21,7 @@ llp-protocol/
 │   └── main.cpp                    # PlatformIO entry for the cross envs
 │
 ├── test/
-│   ├── test_main.c                 # Unity runner: registers the 50 cases
+│   ├── test_main.c                 # Unity runner: registers the 50 full / 48 lite cases
 │   ├── test_v4.c                   # core behaviour + the two corpus tables
 │   ├── test_v4_ring.c              # ring helper
 │   ├── test_v4_rel.c               # Profile R1 state machines + traces T1–T9
@@ -94,10 +94,10 @@ llp-protocol/
 
 | Suite | Cases | Focus |
 |---|---:|---|
-| `test/test_v4.c` | 17 | Core behaviour + 60 encode and 101 decode corpus rows |
+| `test/test_v4.c` | 17 (15 in lite) | Core behaviour + 60 encode and 101 decode corpus rows |
 | `test/test_v4_ring.c` | 6 | Ring helper |
 | `test/test_v4_rel.c` | 27 | Profile R1 state machines + traces T1–T9 |
-| **Total** | **50** | `grep -c 'RUN_TEST(' test/test_main.c` |
+| **Total** | **50** (48 in lite) | `grep -c 'RUN_TEST(' test/test_main.c` (51 lines: 3 full-only, 1 lite-only) |
 
 Counts and how to derive them: [`TESTING.md`](TESTING.md) and
 [`docs/CONFORMANCE.md`](docs/CONFORMANCE.md).
@@ -106,7 +106,7 @@ Counts and how to derive them: [`TESTING.md`](TESTING.md) and
 
 | Check | Command | Environment |
 |---|---|---|
-| Unit + corpus | `pio test -e test` (table CRC) / `pio test -e test_bits` (bitwise CRC) | host (native, Unity) |
+| Unit + corpus | `pio test -e test` (table CRC) / `pio test -e test_bits` (bitwise CRC) / `pio test -e test_lite` (lite profile) | host (native, Unity) |
 | Corpus pins | `python3 scripts/check_corpus.py` | host, offline-safe |
 | Robustness | `sh scripts/check_robustness.sh` | host, ASan + UBSan |
 | Examples | `sh scripts/check_examples.sh` | `avr-gcc` + host |

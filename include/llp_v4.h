@@ -13,8 +13,9 @@
  *   - the caller injects time (16-bit milliseconds, wrap-safe).
  *
  * Payload storage is supplied by the caller (`llp4_parser_init`), so the parser
- * itself is ~17 bytes: the application's line buffer is reused. The encoder
- * streams through a write callback, so no frame buffer is needed either.
+ * itself is ~17 bytes (13 in the lite profile): the application's line buffer
+ * is reused. The encoder streams through a write callback, so no frame buffer
+ * is needed either.
  */
 
 #ifndef LLP_V4_H
@@ -57,6 +58,17 @@ extern "C" {
  */
 #ifndef LLP4_CRC_TABLE
 #define LLP4_CRC_TABLE 1
+#endif
+
+/**
+ * Profile: 0 = full (default) — wire v4.0.0 with the inter-byte timeout;
+ * 1 = lite (low-resource profile) — the inter-byte timeout is compiled out and
+ * the frame-state reset is shared. The wire format is identical; a lite parser
+ * never reports LLP4_ERR_TIMEOUT and ignores `now_ms` (a truncated frame is
+ * discarded at the next magic/resync). See llp-spec docs/LITE-PROFILE.md.
+ */
+#ifndef LLP4_PROFILE_LITE
+#define LLP4_PROFILE_LITE 0
 #endif
 
 /* ------------------------------------------------------------------------- */
@@ -162,8 +174,10 @@ typedef struct {
     uint8_t error;      /**< last error code (LLP4_OK if none) */
     uint16_t crc_calculated;
     uint16_t crc_received;
+#if !LLP4_PROFILE_LITE
     uint16_t last_byte_time;
     uint16_t timeout_ms;
+#endif
 #if LLP4_ENABLE_STATS
     uint16_t frames_ok;
     uint16_t frames_error;
@@ -171,6 +185,34 @@ typedef struct {
 #endif
 } llp4_parser_t;
 
+#if LLP4_PROFILE_LITE
+/* Unified frame-state reset (lite profile): one routine shared by discard,
+ * begin and fail. `static inline` keeps the C99 portability: GCC at -Os still
+ * emits a single out-of-line copy on the smallest targets. */
+static inline void llp4_parser_reset_frame(llp4_parser_t *p, uint8_t state)
+{
+    p->state = state;
+    p->escape_pending = 0;
+    p->index = 0;
+    p->length = 0;
+    p->channel = 0;
+    p->crc_calculated = llp4_crc_seed();
+}
+
+/** Drop the frame in progress and return to WAIT_MAGIC1. */
+static inline void llp4_parser_discard(llp4_parser_t *p)
+{
+    llp4_parser_reset_frame(p, LLP4_ST_WAIT_MAGIC1);
+}
+
+/** Reset the parser state; configuration (buffer, capacity) is kept. */
+static inline void llp4_parser_reset(llp4_parser_t *p)
+{
+    llp4_parser_reset_frame(p, LLP4_ST_WAIT_MAGIC1);
+    p->crc_received = 0;
+    p->error = LLP4_OK;
+}
+#else
 /** Drop the frame in progress and return to WAIT_MAGIC1. */
 static inline void llp4_parser_discard(llp4_parser_t *p)
 {
@@ -190,6 +232,7 @@ static inline void llp4_parser_reset(llp4_parser_t *p)
     p->last_byte_time = 0;
     p->error = LLP4_OK;
 }
+#endif
 
 /**
  * Configure a parser.
@@ -201,10 +244,13 @@ static inline void llp4_parser_reset(llp4_parser_t *p)
  *   - `timeout_ms == 0` becomes `LLP4_DEFAULT_TIMEOUT_MS`; values above
  *     `LLP4_TIMEOUT_MAX_MS` (32767) are clamped to it, because the 16-bit
  *     wrap-safe comparison cannot represent a longer gap (SPEC-v4 §8).
+ *     In the lite profile (`LLP4_PROFILE_LITE`) the timeout is compiled out
+ *     and `timeout_ms` is ignored; the NULL-buffer guard stays.
  *
  * @param buf        payload storage owned by the caller (or NULL when cap == 0)
  * @param cap        payload capacity, 0..255
- * @param timeout_ms inter-byte timeout, 1..32767 (0 selects the default)
+ * @param timeout_ms inter-byte timeout, 1..32767 (0 selects the default;
+ *                   ignored in the lite profile)
  */
 static inline void llp4_parser_init(llp4_parser_t *p, uint8_t *buf, uint8_t cap,
                                     uint16_t timeout_ms)
@@ -212,14 +258,20 @@ static inline void llp4_parser_init(llp4_parser_t *p, uint8_t *buf, uint8_t cap,
     if (buf == NULL) {
         cap = 0;
     }
+#if LLP4_PROFILE_LITE
+    (void)timeout_ms;   /* lite profile: no inter-byte timeout */
+#else
     if (timeout_ms == 0u) {
         timeout_ms = (uint16_t)LLP4_DEFAULT_TIMEOUT_MS;
     } else if (timeout_ms > (uint16_t)LLP4_TIMEOUT_MAX_MS) {
         timeout_ms = (uint16_t)LLP4_TIMEOUT_MAX_MS;
     }
+#endif
     p->payload = buf;
     p->capacity = cap;
+#if !LLP4_PROFILE_LITE
     p->timeout_ms = timeout_ms;
+#endif
 #if LLP4_ENABLE_STATS
     p->frames_ok = 0;
     p->frames_error = 0;
@@ -231,12 +283,16 @@ static inline void llp4_parser_init(llp4_parser_t *p, uint8_t *buf, uint8_t cap,
 /** Start a new frame right after the magic has been consumed. */
 static inline void llp4_parser_begin(llp4_parser_t *p)
 {
+#if LLP4_PROFILE_LITE
+    llp4_parser_reset_frame(p, LLP4_ST_READ_LEN);
+#else
     p->state = LLP4_ST_READ_LEN;
     p->escape_pending = 0;
     p->length = 0;
     p->channel = 0;
     p->index = 0;
     p->crc_calculated = llp4_crc_seed();
+#endif
 }
 
 static inline int llp4_parser_fail(llp4_parser_t *p, uint8_t code)
@@ -248,7 +304,11 @@ static inline int llp4_parser_fail(llp4_parser_t *p, uint8_t code)
         p->timeouts++;
     }
 #endif
+#if LLP4_PROFILE_LITE
+    llp4_parser_reset_frame(p, LLP4_ST_WAIT_MAGIC1);
+#else
     llp4_parser_discard(p);
+#endif
     return -(int)code;
 }
 
@@ -256,7 +316,8 @@ static inline int llp4_parser_fail(llp4_parser_t *p, uint8_t code)
  * Feed one byte.
  *
  * @param now_ms current time in milliseconds (16-bit; the caller may truncate a
- *               wider counter, the arithmetic is wrap-safe)
+ *               wider counter, the arithmetic is wrap-safe). Ignored in the
+ *               lite profile, which never reports LLP4_ERR_TIMEOUT.
  * @return LLP4_EV_FRAME when a frame was delivered (payload/channel/length are
  *         valid), LLP4_EV_NONE otherwise, or -LLP4_ERR_* on error
  *         (`p->error` holds the same code).
@@ -266,6 +327,9 @@ static inline int llp4_parser_feed(llp4_parser_t *p, uint8_t byte,
 {
     p->error = LLP4_OK;
 
+#if LLP4_PROFILE_LITE
+    (void)now_ms;   /* lite profile: no inter-byte timeout */
+#else
     /* Inter-byte timeout. No timeout while waiting for the magic: an idle link
      * is normal. On timeout the offending byte is re-examined as a magic. */
     if (p->state != LLP4_ST_WAIT_MAGIC1 &&
@@ -278,6 +342,7 @@ static inline int llp4_parser_feed(llp4_parser_t *p, uint8_t byte,
         return rc;
     }
     p->last_byte_time = now_ms;
+#endif
 
     /* Escape processing, only inside a frame. */
     if (p->state > LLP4_ST_WAIT_MAGIC2) {

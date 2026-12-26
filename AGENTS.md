@@ -12,6 +12,7 @@ máquinas de estado: `README.md` y `docs/`.
 ```bash
 pio test -e test                              # suite Unity en el host (env nativo): 50 tests
 pio test -e test_bits                         # misma suite con CRC bitwise (LLP4_CRC_TABLE=0): 50 tests
+pio test -e test_lite                         # misma suite bajo LLP4_PROFILE_LITE=1 (perfil lite): 48 tests
 sh scripts/sync_corpus.sh                     # re-vendoriza el corpus de ../llp-spec y regenera el fixture
 python3 scripts/check_corpus.py               # manifest + pin del fixture + regeneración byte a byte
 python3 scripts/llp_v4.py --self-test         # guards de init de la referencia Python (wire)
@@ -39,7 +40,9 @@ imprime `scripts/measure_v4.py`; no los cites de memoria.
   `uint8_t cap` y el buffer del llamador; no hay flags de tamaño, timeout ni
   stats v3 (`LLP_MAX_PAYLOAD`, `LLP_FRAME_TIMEOUT_MS`, `LLP_ENABLE_STATS`) en
   `platformio.ini`. Los únicos macros de compilación son los `LLP4_*`
-  (`LLP4_ENABLE_STATS`, `LLP4_CRC_TABLE`, `LLP4_DEFAULT_TIMEOUT_MS`).
+  (`LLP4_ENABLE_STATS`, `LLP4_CRC_TABLE`, `LLP4_DEFAULT_TIMEOUT_MS`,
+  `LLP4_TIMEOUT_MAX_MS`, `LLP4_PROFILE_LITE`: 0 = full por defecto, 1 = perfil
+  lite con el timeout compilado fuera — `now_ms`/`timeout_ms` ignorados).
 - **Contratos de API con guard de costo cero** (solo en `*_init`):
   `llp4_parser_init()` fuerza `cap = 0` si el buffer es `NULL` (una trama con
   LEN>0 se rechaza con `LLP4_ERR_LEN`, nunca se escribe por el puntero nulo) y

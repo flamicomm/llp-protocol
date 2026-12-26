@@ -1,9 +1,11 @@
 #!/bin/sh
 # Robustness checks for the v4 core:
-#   1. property fuzzer (with ASan/UBSan when available), deterministic seeds,
-#      once with the CRC table (default) and once with the bitwise CRC
-#      (LLP4_CRC_TABLE=0), so both implementations are executed;
-#   2. noise-channel report and its consistency with docs/ROBUSTNESS.md.
+#   1. property fuzzer (with ASan/UBSan when available), deterministic seeds:
+#      once with the CRC table (default), once with the bitwise CRC
+#      (LLP4_CRC_TABLE=0) and once with the lite profile (LLP4_PROFILE_LITE=1,
+#      FUZZ_ITERS_LITE inputs), so every implementation is executed;
+#   2. noise-channel report (full and lite) and its consistency with
+#      docs/ROBUSTNESS.md.
 #
 # Used by CI; also:
 #   sh scripts/check_robustness.sh
@@ -42,10 +44,28 @@ else
 fi
 "$OUT_DIR/fuzz_v4_bits" "$FUZZ_SEED" "$FUZZ_ITERS_BITS"
 
+echo "== property fuzzer (lite profile, LLP4_PROFILE_LITE=1 + bitwise CRC) =="
+FUZZ_ITERS_LITE=${FUZZ_ITERS_LITE:-20000}
+if cc -fsanitize=address,undefined -fno-sanitize-recover=all -O1 -g -std=c99 \
+      -Wall -Wextra -DLLP4_CRC_TABLE=0 -DLLP4_PROFILE_LITE=1 -I include \
+      tools/fuzz_v4.c -o "$OUT_DIR/fuzz_v4_lite" 2>/dev/null; then
+    echo "(AddressSanitizer + UBSan enabled)"
+else
+    cc -O2 -std=c99 -Wall -Wextra -DLLP4_CRC_TABLE=0 -DLLP4_PROFILE_LITE=1 \
+        -I include tools/fuzz_v4.c -o "$OUT_DIR/fuzz_v4_lite"
+fi
+"$OUT_DIR/fuzz_v4_lite" "$FUZZ_SEED" "$FUZZ_ITERS_LITE"
+
 echo "== noise channel =="
 cc -O2 -std=c99 -Wall -Wextra -I include tools/noise_report.c -o "$OUT_DIR/noise_report"
 "$OUT_DIR/noise_report"
 "$OUT_DIR/noise_report" --check-doc
+
+echo "== noise channel (lite profile) =="
+cc -O2 -std=c99 -Wall -Wextra -DLLP4_PROFILE_LITE=1 -I include \
+    tools/noise_report.c -o "$OUT_DIR/noise_report_lite"
+"$OUT_DIR/noise_report_lite"
+"$OUT_DIR/noise_report_lite" --check-doc
 
 if command -v clang >/dev/null 2>&1; then
     echo "== libFuzzer (clang) =="

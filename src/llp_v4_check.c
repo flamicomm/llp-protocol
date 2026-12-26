@@ -17,6 +17,20 @@ typedef char llp4_parser_size_check[(sizeof(llp4_parser_t) <= 32) ? 1 : -1];
 typedef char llp4_parser_size_check[(sizeof(llp4_parser_t) <= 24) ? 1 : -1];
 #endif
 
+/* Low-resource (lite) profile (llp-spec docs/LITE-PROFILE.md): 13 bytes on
+ * AVR with stats disabled (the timeout fields are gone), 19 with stats. */
+#if LLP4_PROFILE_LITE
+#if LLP4_ENABLE_STATS
+typedef char llp4_parser_lite_size_check[(sizeof(llp4_parser_t) <= 32) ? 1 : -1];
+#else
+#if defined(__AVR__)
+typedef char llp4_parser_lite_size_check[(sizeof(llp4_parser_t) <= 16) ? 1 : -1];
+#else
+typedef char llp4_parser_lite_size_check[(sizeof(llp4_parser_t) <= 24) ? 1 : -1];
+#endif
+#endif
+#endif
+
 /* Profile R1 state (docs/RELIABILITY.md): 76 bytes on AVR (no alignment
  * padding), 78 on hosts (one byte of padding before `sent_ms`, one of tail
  * padding). `scripts/measure_v4.py --budget` gates the AVR figure. */

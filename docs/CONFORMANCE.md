@@ -108,6 +108,24 @@ Base conformance does not require R1 (`llp-spec/docs/CONFORMANCE.md`, "Profile R
 (optional)"), so an implementation that stops at the 161 emitted cases is
 conformant with the wire. This library claims R1 as well, hence the tests above.
 
+## Lite profile conformance (`LLP4_PROFILE_LITE`)
+
+The low-resource (lite) profile (`LLP4_PROFILE_LITE=1`, see
+`llp-spec/docs/LITE-PROFILE.md`) keeps the wire unchanged and only compiles
+the inter-byte timeout out. It is tested by `pio test -e test_lite`:
+
+- the 60 encode vectors and the 101 decode vectors are the same corpus; the
+  decode-vector test skips the 8 cases whose expected errors include
+  `LLP_ERR_TIMEOUT` (full-only, `timing.json`), and the other 93 cases —
+  including the 4 `timing.json` cases that do not expect a timeout — must pass
+  unchanged;
+- the three timeout-specific unit tests (`test_v4_parser_init_clamps_timeout`,
+  `test_v4_timeout_while_waiting_for_magic2`, `test_v4_timeout_wraps_at_16_bits`)
+  are excluded and `test_v4_lite_ignores_gaps` runs instead;
+- the parser-only flash and RAM budgets for the lite profile are gated by
+  `scripts/measure_v4.py --budget`, and the fuzzer/noise report also run with
+  `-DLLP4_PROFILE_LITE=1` in `scripts/check_robustness.sh`.
+
 ## Reference implementation parity (`scripts/llp_v4.py`, `scripts/llp_v4_rel.py`)
 
 The corpus proves the **wire**; it says nothing about the guards of the API,
@@ -117,6 +135,7 @@ language, and both copies are the same contract:
 | Guard | C (`include/`) | Python (`scripts/`) |
 |---|---|---|
 | inter-byte timeout | `llp4_parser_init()`: `0 → LLP4_DEFAULT_TIMEOUT_MS`, `> 32767 → LLP4_TIMEOUT_MAX_MS` | `Parser(timeout_ms=...)` → `clamp_timeout()` |
+| lite profile | `LLP4_PROFILE_LITE=1`: timeout compiled out, `now_ms` ignored | `Parser(profile="lite")`: `timeout_ms` is `None`, no timeout events |
 | R1 `max_retries` | `llp4_rel_tx_init()`: clamped to `1..10` | `Sender(max_retries=...)` → `_clamp_retries()` |
 | R1 timers | `llp4_rel_tx_init()`: `0 → default`, `> 32767 → LLP4_REL_MAX_TIMER_MS` | `Sender(...)` → `_clamp_timer()` |
 

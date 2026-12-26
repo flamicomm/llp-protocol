@@ -281,3 +281,70 @@ header does not have to be re-vendored into consumers.
 **Rejected.** Keeping two normative copies and relying on review to keep them in
 sync: the v3 corpus already drifted (the README claimed 199 vectors while its own
 table summed 189). A pointer cannot drift.
+
+---
+
+## ADR-012 — Low-resource (lite) profile of LLP v4, wire unchanged
+
+**Context.** LLP v4 fits an ATmega328P with room to spare, but a 1 KB-flash
+MCU (the ATtiny13A LED-dimmer node, `led-attiny13`) spends most of its
+program memory on the parser: its complete receive-only firmware occupies
+~1016 B of the 1024 B available. A reference measurement on that target
+(Gate 0 method, `avr-gcc 7.3.0 -Os`, no LTO) shows the cost is **not the
+framing, the CRC or the stuffing rule** — it is the state bookkeeping:
+per-byte struct writes, the `begin`/`fail`/`discard` resynchronisation
+routines, the escape handling and the inter-byte timeout.
+
+**Decision.** The low-resource ("lite") profile is a **minor, opt-in library
+feature (release 4.1.0), not a wire revision and not a new protocol
+generation**. The wire format stays exactly v4.0.0 — magic, `LEN`,
+`CHANNEL`, CRC16-CCITT-FALSE, byte stuffing, resync semantics and error
+codes — so lite and full v4 nodes interoperate on the same bus with no
+negotiation, and the specification keeps its major version; the library
+version moves 4.0.0 -> 4.1.0 because the feature is backwards compatible
+and opt-in. The profile is exposed as a compile-time switch
+(`LLP4_PROFILE_LITE=1`): the inter-byte timeout is compiled out and the
+frame-state reset is one shared routine instead of three store-heavy bodies.
+The **full** profile remains the default and remains conformant to the whole
+v4 corpus; the lite profile is conformant to every corpus case except the
+`LLP_ERR_TIMEOUT` cases of `timing.json`, which are documented as full-only
+when the timeout is disabled (the other `timing.json` cases still apply).
+Phase 1 measured guard-free init and error-only-on-failure and **rejected**
+them (the guards fold away with constant arguments and cost only a few
+bytes with runtime ones; the per-byte error store is kept), so the guards
+and the `p->error` semantics are the same
+in both profiles, and `LLP4_CRC_TABLE` keeps its default (pair lite with
+`LLP4_CRC_TABLE=0` for the smallest flash). The implementation plan,
+measurements and migration steps live in
+[`docs/plans/LITE-PROFILE.md`](plans/LITE-PROFILE.md); the non-normative
+profile guide lives in `llp-spec/docs/LITE-PROFILE.md`.
+
+**Consequences.**
+- Same wire: no major bump of the specification, no dual-format mode, no
+  migration risk on the bus. The profile ships in a minor library release
+  (4.1.0); the wire version stays 4.0.0 everywhere.
+- 1–2 KB MCUs gain an estimated ~150 B of parser flash and 4 B of parser RAM
+  (Phase 1 reference measurement on the ATtiny13A: 642 -> 494 B and 17 -> 13 B;
+  re-derive with the Gate 0 method and `scripts/measure_v4.py --budget`
+  before trusting any number).
+- The observable difference of the lite profile is limited to
+  `LLP_ERR_TIMEOUT` not being reported when the timeout is disabled: a
+  truncated frame is then discarded at the next magic/resync instead of by
+  timeout. Nothing partial is ever delivered — the CRC guarantee is
+  untouched. Everything else (frames delivered, error codes, resync
+  behaviour, event ordering) must stay exactly what the v4 vectors demand.
+- The corpus is not edited: lite conformance is the existing corpus minus
+  the `LLP_ERR_TIMEOUT` cases of `timing.json` in that configuration;
+  lite-specific vectors, if ever needed, go through the generator in
+  `llp-spec`.
+
+**Rejected.**
+- Dropping byte stuffing, a shorter magic, CRC8 or a header without `LEN`:
+  each changes the wire, forces a major bump, breaks v4 nodes on the same
+  bus, and re-incurs the ADR-009 migration cost for a flash gain the
+  profile achieves without touching a single wire byte.
+- A separate parser source (`llp_v4_lite.h`) as the default plan: a profile
+  is a configuration of the same protocol, and the header already carries
+  compile-time switches (`LLP4_CRC_TABLE`, `LLP4_ENABLE_STATS`). The split
+  remains a documented fallback if `#ifdef` density ever hurts readability
+  (decided after measurement).
